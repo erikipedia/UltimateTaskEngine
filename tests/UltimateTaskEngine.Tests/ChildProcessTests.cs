@@ -164,7 +164,10 @@ public class ChildProcessTests
         var result = await fixture.RunAsync("child.stack-overflow", 0);
 
         Assert.Equal(WorkerLost, result.State);
-        Assert.Contains("overflow", result.Error!.Message, StringComparison.OrdinalIgnoreCase);
+
+        // With the whole message, because this once failed on a build server without showing why.
+        var message = result.Error!.Message;
+        Assert.True(message.Contains("overflow", StringComparison.OrdinalIgnoreCase), message);
     }
 
     [Fact]

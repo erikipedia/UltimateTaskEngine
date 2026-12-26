@@ -4,7 +4,7 @@ A library for .NET 10 that runs data work inside your own application: read file
 
 You put small, typed tasks together into a pipeline, in JSON or C#. The whole pipeline is checked before anything runs, so a misspelled step or a wrong type is an error at the start and not halfway through. Time limits, retries, schedules, watched folders and a history are included.
 
-> **Status:** before version 1.0. It's tested on Windows and Linux, but names and settings can still change, and it isn't on NuGet yet.
+> **Status:** a preview, on [NuGet](https://www.nuget.org/packages/UltimateTaskEngine.Tasks). It's tested on Windows and Linux, but names and settings can still change before version 1.0.
 
 ## Is it for you?
 
@@ -105,10 +105,9 @@ return 0;
 
 ### In a project of your own
 
-Until the packages are on NuGet, refer to the project in your copy of the repository:
-
 ```
-dotnet add reference ../UltimateTaskEngine/src/UltimateTaskEngine.Tasks
+dotnet new console
+dotnet add package UltimateTaskEngine.Tasks --prerelease
 dotnet add package Microsoft.Data.Sqlite
 dotnet add package Microsoft.Extensions.Hosting
 ```
@@ -153,7 +152,7 @@ More than half of the time went into writing to the database, which was a SQLite
 | Reach SFTP servers | also `UltimateTaskEngine.Tasks.Sftp` |
 | Run only tasks you write yourself | `UltimateTaskEngine`, which all others bring along |
 
-For a database, add its own .NET library too, such as `Microsoft.Data.SqlClient` or `Npgsql`.
+Add each with `--prerelease`, and keep them all on the same version. For a database, add its own .NET library too, such as `Microsoft.Data.SqlClient` or `Npgsql`.
 
 ## Guide
 
