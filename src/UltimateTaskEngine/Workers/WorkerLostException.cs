@@ -8,4 +8,7 @@ public sealed class WorkerLostException : Exception
 
     /// <summary>The process's exit code, if it ended by itself.</summary>
     public int? ExitCode { get; }
+
+    /// <summary>False if the task may still be running somewhere, so that a retry could do its work twice.</summary>
+    internal bool IsSafeToRetry { get; init; } = true;
 }

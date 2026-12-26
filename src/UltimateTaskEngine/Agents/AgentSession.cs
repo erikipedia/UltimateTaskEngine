@@ -146,22 +146,8 @@ internal sealed partial class AgentSession
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        try
-        {
-            await _connection.SendAsync(task).ConfigureAwait(false);
-        }
-        catch (InvalidDataException)
-        {
-            // Too large, so nothing was sent.
-            Release(lease);
-            throw;
-        }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
-        {
-            Lose($"Sending to it failed: {exception.Message}");
-            throw _lost!;
-        }
-
+        // Not waited for by itself, because a large input can take long and the run may be cancelled meanwhile.
+        _ = SendRunAsync(task, lease, execution, cancellationToken);
         try
         {
             return await execution.Ended.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -169,6 +155,8 @@ internal sealed partial class AgentSession
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             execution.CancelRequested = true;
+
+            // Goes after the run itself, if that's still being sent.
             Observe(_connection.SendAsync(new CancelTask(task.Run.RunId, lease)));
         }
 
@@ -182,6 +170,25 @@ internal sealed partial class AgentSession
         {
             LogCancelIgnored(AgentId, task.Run.RunId, task.Run.TaskType, limit);
             return null;
+        }
+    }
+
+    /// <summary>Sends a run. If that fails, the run ends.</summary>
+    private async Task SendRunAsync(RunTask task, Guid lease, Execution execution, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _connection.SendAsync(task, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            Lose($"Sending to it failed: {exception.Message}");
+        }
+        catch (Exception exception)
+        {
+            // Too large, or cancelled in time. Nothing was sent, so the agent doesn't have it.
+            execution.Ended.TrySetException(exception);
+            Release(lease);
         }
     }
 

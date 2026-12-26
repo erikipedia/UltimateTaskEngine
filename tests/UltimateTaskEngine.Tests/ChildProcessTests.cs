@@ -269,6 +269,38 @@ public class ChildProcessTests
     }
 
     [Fact]
+    public async Task Blocked_process_that_cant_be_ended_is_not_tried_again()
+    {
+        var kills = 0;
+        await using var fixture = Start(engine =>
+        {
+            engine.Options.CancellationGracePeriod = TimeSpan.FromMilliseconds(100);
+            engine.Options.WorkerProcesses.EndProcess = process =>
+            {
+                // The first time, the operating system doesn't do it.
+                if (Interlocked.Increment(ref kills) > 1)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            };
+            engine.ConfigureTask("child.blocker", p =>
+            {
+                p.Timeout = TimeSpan.FromSeconds(2);
+                p.MaxAttempts = 3;
+                p.RetryDelay = TimeSpan.Zero;
+            });
+        });
+
+        var handle = fixture.Engine.Submit("child.blocker", None.Value);
+        var result = await handle.Completion.WaitAsync(EngineFixture.Limit);
+
+        Assert.Equal(TimedOut, result.State);
+        Assert.Equal(1, handle.Run.Attempts);
+        Assert.Contains("may still be running", Assert.IsType<WorkerLostException>(result.Error!.InnerException).Message);
+        Assert.False(IsRunning(Assert.Single(BlockedProcesses(fixture))));
+    }
+
+    [Fact]
     public async Task Stop_kills_blocked_processes_and_still_ends_cleanly()
     {
         await using var fixture = Start(engine => engine.Options.CancellationGracePeriod = TimeSpan.FromMilliseconds(100));

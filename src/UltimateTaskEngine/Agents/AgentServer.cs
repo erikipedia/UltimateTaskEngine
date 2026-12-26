@@ -195,7 +195,7 @@ internal sealed partial class AgentServer : IWorker, IAsyncDisposable
 
                 // The task's own process on the agent. The agent itself is fine.
                 { State: TaskRunState.WorkerLost, Error: { } error } => throw new WorkerLostException(
-                    $"On agent '{session.AgentId}': {error.Message}", null, new RemoteTaskException(error)),
+                    $"On agent '{session.AgentId}': {error.Message}", null, new RemoteTaskException(error)) { IsSafeToRetry = error.WorthRetrying },
                 { Error: { } error } => timeout.IsCancellationRequested
                     ? AttemptOutcome.FromError(entry, new RemoteTaskException(error), timeout)
                     : new AttemptOutcome(ended.State, Error: new RemoteTaskException(error)) { WorthRetrying = error.WorthRetrying },
@@ -483,6 +483,9 @@ internal sealed partial class AgentServer : IWorker, IAsyncDisposable
 
         connection.MaxReadBytes = MessageConnection.MaxMessageBytes;
         var session = new AgentSession(this, hello, connection, address, _registry);
+
+        // Before anyone can give it work: the agent expects the welcome first, and if it can't be sent there's no session.
+        await connection.SendAsync(new AgentWelcome(Environment.MachineName, _options.HeartbeatInterval, _gracePeriod), limit.Token).ConfigureAwait(false);
         AgentSession? replaced;
         lock (_gate)
         {
@@ -491,7 +494,6 @@ internal sealed partial class AgentServer : IWorker, IAsyncDisposable
         }
 
         replaced?.Lose("The same agent connected again.");
-        await connection.SendAsync(new AgentWelcome(Environment.MachineName, _options.HeartbeatInterval, _gracePeriod)).ConfigureAwait(false);
         LogConnected(hello.AgentId, hello.Machine, address, hello.Slots, session.TaskTypeCount, hello.TaskTypes.Count);
         Match();
         return session;

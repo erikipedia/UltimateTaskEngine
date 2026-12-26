@@ -250,6 +250,8 @@ public static class TaskEngineHostServiceCollectionExtensions
 /// </summary>
 public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
 {
+    private static readonly TimeSpan StoreLimit = TimeSpan.FromSeconds(10);
+
     private readonly TaskEngineHostBuilder _builder;
     private readonly IServiceProvider _services;
     private readonly TaskEngine _engine;
@@ -455,8 +457,21 @@ public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
             LogStopTimedOut(exception);
         }
 
-        await Task.WhenAll([.. _loops, .. Runners.Select(r => r.QueueEnded)]);
-        await _history.FlushAsync(CancellationToken.None);
+        // This takes a moment, unless a task is stuck or the history can't be written. Neither may keep the application alive.
+        try
+        {
+            await StoreAsync().WaitAsync(StoreLimit, CancellationToken.None);
+        }
+        catch (TimeoutException exception)
+        {
+            LogNotStored(exception);
+        }
+
+        async Task StoreAsync()
+        {
+            await Task.WhenAll([.. _loops, .. Runners.Select(r => r.QueueEnded)]);
+            await _history.FlushAsync(CancellationToken.None);
+        }
     }
 
     /// <summary>Stops the status API and the history.</summary>
@@ -528,6 +543,9 @@ public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Some tasks didn't stop in time and may still be running")]
     private partial void LogStopTimedOut(Exception error);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The application stops before everything is in the run history")]
+    private partial void LogNotStored(Exception error);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "A job's trigger failed, so the application stops")]
     private partial void LogTriggerFailed(Exception error);

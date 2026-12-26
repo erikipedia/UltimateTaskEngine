@@ -29,9 +29,17 @@ public sealed class WebConnectionOptions
     /// </summary>
     /// <remarks>
     /// It waits when a service answers 429 (too many requests), as long as it asks or else 1, 2, 4... seconds, and when it
-    /// answers 503 (unavailable) and says how long.
+    /// answers 503 (unavailable) and says how long. After a 503, only requests that read are sent again, see
+    /// <see cref="ResendChangesWhenUnavailable"/>.
     /// </remarks>
     public TimeSpan MaxBusyWait { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Whether a request that can change something, such as a POST, is also sent again after a 503 (unavailable) that says
+    /// how long to wait. Off by default, because the service may have handled it before it answered. Turn it on only for
+    /// a service that ignores what it has already had.
+    /// </summary>
+    public bool ResendChangesWhenUnavailable { get; set; }
 
     /// <summary>The largest response to accept, after unpacking. Larger ones are an error.</summary>
     public long MaxResponseBytes { get; set; } = 50 * 1024 * 1024;
@@ -85,9 +93,18 @@ public sealed class WebConnections : IDisposable
         for (var attempt = 0; ; attempt++)
         {
             var response = await SendOnceAsync(call, logger, cancellationToken);
-            var limit = Get(call).Settings.Options.MaxBusyWait;
+            var options = Get(call).Settings.Options;
+            var limit = options.MaxBusyWait;
             if (limit <= TimeSpan.Zero || GetWait(response, attempt) is not { } wait)
             {
+                return response;
+            }
+
+            if (response.Result.Status == 503 && !call.OnlyReads && !options.ResendChangesWhenUnavailable)
+            {
+                logger.LogWarning(
+                    "{Connection} is unavailable (status 503). The {Method} isn't sent again, because the service may have handled it",
+                    call.Connection, call.Method);
                 return response;
             }
 
@@ -262,6 +279,9 @@ internal sealed record WebCall(
     string ContentType = "application/json",
     NextPage? Next = null)
 {
+    /// <summary>Whether its method promises to change nothing.</summary>
+    public bool OnlyReads => Method.ToUpperInvariant() is "GET" or "HEAD" or "OPTIONS";
+
     /// <summary>For messages. Leaves out the query and headers, which may hold personal data.</summary>
     public override string ToString() => $"{Method} '{Path}' on '{Connection}'";
 }

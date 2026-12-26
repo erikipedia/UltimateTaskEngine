@@ -238,6 +238,228 @@ public sealed class HostingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_is_remembered_for_as_long_as_its_there()
+    {
+        var input = Folder("in");
+        var (path, away) = (Path.Combine(input, "a.csv"), Path.Combine(_folder, "a.csv"));
+        await File.WriteAllTextAsync(path, "one");
+        await using (var host = await StartAsync(LeaveInPlace(input)))
+        {
+            await AdvanceUntil(() => _log.Runs.Count == 1, TimeSpan.FromSeconds(1));
+            await Settle(host);
+        }
+
+        // Longer than the history is kept, both between two starts and while it runs.
+        _time.Advance(TimeSpan.FromDays(31));
+        await using (await StartAsync(LeaveInPlace(input)))
+        {
+            await Days(40);
+            Assert.Single(_log.Runs);
+
+            // As when a network folder is empty for a day.
+            File.Move(path, away);
+            await Days(1);
+            File.Move(away, path);
+            await Days(1);
+            Assert.Single(_log.Runs);
+
+            // Gone for good, so it's forgotten, and the same file counts as new.
+            File.Move(path, away);
+            await Days(33);
+            File.Move(away, path);
+            await AdvanceUntil(() => _log.Runs.Count == 2, TimeSpan.FromSeconds(1));
+        }
+
+        async Task Days(int days)
+        {
+            for (var i = 0; i < days; i++)
+            {
+                _time.Advance(TimeSpan.FromDays(1));
+                await Task.Delay(40);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_file_that_a_stop_cut_off_is_taken_again()
+    {
+        var (input, failed) = (Folder("in"), Folder("failed"));
+        var path = Path.Combine(input, "a.csv");
+        await File.WriteAllTextAsync(path, "one");
+        _log.Hold = new TaskCompletionSource();
+        await using (var host = await StartAsync(LeaveInPlace(input, failed)))
+        {
+            await AdvanceUntil(() => _log.Runs.Count == 1, TimeSpan.FromSeconds(1));
+
+            // The time for shutting down is already up.
+            await host.Host.StopAsync(new CancellationToken(canceled: true));
+            Assert.Equal("Cancelled", Assert.Single(await History(host).GetRunsAsync("files", 10, default)).State);
+        }
+
+        Assert.True(File.Exists(path));
+        Assert.Empty(Directory.GetFiles(failed));
+        _log.Hold = null;
+        await using var again = await StartAsync(LeaveInPlace(input, failed));
+        await AdvanceUntil(() => _log.Runs.Count == 2, TimeSpan.FromSeconds(1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_replaced_during_its_run_is_taken_too(bool fails)
+    {
+        var (input, done) = (Folder("in"), Folder("done"));
+        var path = Path.Combine(input, "a.csv");
+        await File.WriteAllTextAsync(path, "old");
+        var hold = _log.Hold = new TaskCompletionSource();
+        _log.Fail = fails;
+        await using var host = await StartAsync(h => h.AddJob("files", Recording).OnFileArrival(input, "*.csv", o =>
+            (o.PollInterval, o.QuietFor, o.DoneFolder, o.FailedFolder) = (TimeSpan.FromSeconds(1), TimeSpan.Zero, done, done)));
+        await AdvanceUntil(() => _log.Runs.Count == 1, TimeSpan.FromSeconds(1));
+
+        await File.WriteAllTextAsync(path, "new and longer");
+        (_log.Hold, _log.Fail) = (null, false);
+        hold.SetResult();
+
+        await AdvanceUntil(() => _log.Runs.Count == 2, TimeSpan.FromSeconds(1));
+        await Eventually(() => Task.FromResult(Directory.GetFiles(done).Length == 1));
+        Assert.Equal("new and longer", await File.ReadAllTextAsync(Directory.GetFiles(done).Single()));
+        Assert.Empty(Directory.GetFiles(input));
+    }
+
+    [Fact]
+    public async Task A_job_waits_while_another_program_locks_the_history()
+    {
+        await using var host = await StartAsync(h => h.AddJob("job", Recording));
+        await using var other = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Database}");
+        await other.OpenAsync();
+        Task<TaskRunResult?> run;
+        await using (var blocking = other.BeginTransaction())
+        {
+            run = host.Host.RunNowAsync("job");
+
+            // Longer than one try of the writer takes.
+            await Task.Delay(TimeSpan.FromSeconds(7));
+            Assert.False(run.IsCompleted);
+            await blocking.RollbackAsync();
+        }
+
+        Assert.True((await run.WaitAsync(TimeSpan.FromSeconds(15)))!.Succeeded);
+        await History(host).FlushAsync(default);
+        Assert.Equal("Succeeded", Assert.Single(await History(host).GetRunsAsync("job", 10, default)).State);
+    }
+
+    [Fact]
+    public async Task A_locked_history_doesnt_keep_the_application_from_stopping()
+    {
+        var host = await StartAsync(h => h.AddJob("job", Recording));
+        await using var other = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Database}");
+        await other.OpenAsync();
+        await using var blocking = other.BeginTransaction();
+        var run = host.Host.RunNowAsync("job");
+
+        await host.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(35));
+        await Assert.ThrowsAnyAsync<Exception>(() => run.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(run.IsCompleted);
+
+        // Closed, so it says no at once.
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => History(host).FlushAsync(default));
+    }
+
+    [Fact]
+    public async Task A_queued_run_that_cant_start_is_in_the_history()
+    {
+        await using var host = await StartAsync(h =>
+        {
+            h.AddJob("job", Recording).OnFailure("tell");
+            h.AddJob("tell", Recording);
+        });
+        await using (var other = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Database}"))
+        {
+            // Without this table, no job can start.
+            await other.OpenAsync();
+            await using var command = other.CreateCommand();
+            command.CommandText = "ALTER TABLE jobs RENAME TO away";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var id = host.Host.QueueRun("job");
+
+        await Eventually(async () => (await History(host).GetRunAsync(id, default))?.Run is { State: "Failed", Job: "job", Trigger: "queue" });
+        Assert.Contains("no such table", (await History(host).GetRunAsync(id, default))!.Value.Run.Error);
+        await Eventually(async () => (await History(host).GetRunsAsync("tell", 10, default)).Count == 1);
+    }
+
+    [Fact]
+    public async Task The_last_success_is_kept_apart_for_other_data()
+    {
+        var pipeline = new PipelineBuilder("sales")
+            .Step("region", "job.text", StepInput.From("$input.data.region"))
+            .Step("record", "job.record", StepInput.Pipeline)
+            .Returns("record")
+            .Build();
+        await using (var host = await StartAsync(h => h.AddJob("sales", pipeline).WithData("region", "West")))
+        {
+            Assert.Null(await LastSuccess(host, "North"));
+            _time.Advance(TimeSpan.FromHours(1));
+            Assert.Null(await LastSuccess(host, null));
+            _time.Advance(TimeSpan.FromHours(1));
+            Assert.Equal(Start.UtcDateTime, await LastSuccess(host, "North"));
+
+            // The same data, given another way.
+            Assert.Equal(Start.AddHours(1).UtcDateTime, await LastSuccess(host, "West", "REGION"));
+        }
+
+        // The job's own data changed, so it starts afresh.
+        await using var changed = await StartAsync(h => h.AddJob("sales", pipeline).WithData("region", "East"));
+        Assert.Null(await LastSuccess(changed, null));
+        Assert.Equal(Start.AddHours(2).UtcDateTime, await LastSuccess(changed, "West"));
+
+        async Task<DateTime?> LastSuccess(RunningHost host, string? region, string name = "region")
+        {
+            var result = await (region is null
+                ? host.Host.RunNowAsync("sales")
+                : host.Host.RunNowAsync("sales", new Dictionary<string, object?> { [name] = region }));
+            Assert.True(result!.Succeeded);
+            return _log.Runs.Last().LastSuccessAt;
+        }
+    }
+
+    [Fact]
+    public async Task A_second_copy_doesnt_start_and_leaves_the_first_alone()
+    {
+        _log.Hold = new TaskCompletionSource();
+        await using (var first = await StartAsync(h => h.AddJob("job", Recording)))
+        {
+            var run = first.Host.RunNowAsync("job");
+            await Eventually(() => Task.FromResult(!_log.Runs.IsEmpty));
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(h => h.AddJob("job", Recording)));
+            Assert.Contains("another copy of the application", error.Message);
+
+            _log.Hold.SetResult();
+            await run;
+            await History(first).FlushAsync(default);
+            Assert.Equal("Succeeded", Assert.Single(await History(first).GetRunsAsync("job", 10, default)).State);
+        }
+
+        // Free again once the first has stopped.
+        await using var next = await StartAsync(h => h.AddJob("job", Recording));
+    }
+
+    [Fact]
+    public async Task Old_runs_are_deleted_while_the_application_runs()
+    {
+        await using var host = await StartAsync(h => h.AddJob("job", Recording));
+        await host.Host.RunNowAsync("job");
+        await History(host).FlushAsync(default);
+        Assert.Single(await History(host).GetRunsAsync("job", 10, default));
+
+        _time.Advance(TimeSpan.FromDays(31));
+        await Eventually(async () => (await History(host).GetRunsAsync("job", 10, default)).Count == 0);
+    }
+
+    [Fact]
     public async Task Nothing_starts_if_the_setup_is_wrong()
     {
         var bad = new PipelineBuilder("bad").Step("x", "no.such.task").Build();
@@ -730,6 +952,9 @@ public sealed class HostingTests : IDisposable
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => KeyValuePair.Create<string, string?>(v.Key, v.Value))).Build();
 
     /// <summary>A pipeline whose only step takes one named value of the job's data.</summary>
+    private static Action<TaskEngineHostBuilder> LeaveInPlace(string folder, string? failed = null) => h => h.AddJob("files", Recording)
+        .OnFileArrival(folder, "*.csv", o => (o.PollInterval, o.QuietFor, o.FailedFolder) = (TimeSpan.FromSeconds(1), TimeSpan.Zero, failed));
+
     private static PipelineDefinition Data(string name, string task) =>
         new PipelineBuilder("data").Step("it", task, StepInput.From($"$input.data.{name}")).Returns("it").Build();
 

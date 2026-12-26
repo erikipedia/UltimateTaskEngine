@@ -16,6 +16,7 @@ internal sealed partial class ChildProcess
     private const int HeadingsKept = 5;
 
     private readonly Process _process;
+    private readonly Action<Process> _endProcess;
     private readonly NamedPipeServerStream _pipe;
     private readonly MessageConnection _connection;
     private readonly TimeProvider _time;
@@ -30,11 +31,13 @@ internal sealed partial class ChildProcess
     private Execution? _current;
     private WorkerLostException? _lost;
     private string? _killReason;
+    private volatile bool _isGone;
     private volatile bool _expectedToEnd;
 
-    private ChildProcess(Process process, NamedPipeServerStream pipe, TimeProvider time, ILoggerFactory loggers)
+    private ChildProcess(Process process, Action<Process> endProcess, NamedPipeServerStream pipe, TimeProvider time, ILoggerFactory loggers)
     {
         _process = process;
+        _endProcess = endProcess;
         _pipe = pipe;
         _connection = new MessageConnection(pipe);
         _time = time;
@@ -81,7 +84,7 @@ internal sealed partial class ChildProcess
         ChildProcess child;
         try
         {
-            child = new ChildProcess(Process.Start(start)!, pipe, time, loggers);
+            child = new ChildProcess(Process.Start(start)!, options.EndProcess, pipe, time, loggers);
         }
         catch (Exception exception) when (exception is Win32Exception or IOException)
         {
@@ -161,6 +164,16 @@ internal sealed partial class ChildProcess
             // A retry must not start while this one might still be doing something.
             await Ended.WaitAsync(KillAllowance, CancellationToken.None)
                 .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (!_isGone)
+            {
+                LogStillThere(_id, task.Run.RunId, task.Run.TaskType);
+                throw new WorkerLostException(
+                    $"The task ignored cancellation, and its process {_id} couldn't be ended. It may still be running, so it isn't tried again.")
+                {
+                    IsSafeToRetry = false,
+                };
+            }
+
             throw new OperationCanceledException("The task ignored cancellation, so its process was killed.", cancellationToken);
         }
     }
@@ -189,7 +202,7 @@ internal sealed partial class ChildProcess
         Interlocked.CompareExchange(ref _killReason, reason, null);
         try
         {
-            _process.Kill(entireProcessTree: true);
+            _endProcess(_process);
         }
         catch (Exception exception) when (exception is InvalidOperationException or Win32Exception or AggregateException)
         {
@@ -283,14 +296,21 @@ internal sealed partial class ChildProcess
             await ExitsWithinAsync(KillAllowance).ConfigureAwait(false);
         }
 
+        _isGone = _process.HasExited;
+
         // Its last words. Not waited for long: programs it started may still hold its output open.
         await _output.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        int? exitCode = _killReason is null && _process.HasExited ? _process.ExitCode : null;
+        int? exitCode = _killReason is null && _isGone ? _process.ExitCode : null;
         var lost = new WorkerLostException(
-            (_killReason is null
-                ? $"The worker process ended unexpectedly with exit code {exitCode}."
-                : $"The worker process was killed. {_killReason}") + LastErrors(),
-            exitCode);
+            (!_isGone
+                ? $"The worker process {_id} couldn't be ended. Its task may still be running, so it isn't tried again. {_killReason}"
+                : _killReason is null
+                    ? $"The worker process ended unexpectedly with exit code {exitCode}."
+                    : $"The worker process was killed. {_killReason}") + LastErrors(),
+            exitCode)
+        {
+            IsSafeToRetry = _isGone,
+        };
         Execution? current;
         lock (_gate)
         {
@@ -439,6 +459,9 @@ internal sealed partial class ChildProcess
 
     [LoggerMessage(EventId = 33, Level = LogLevel.Warning, Message = "Killing worker process {ProcessId}, because run {RunId} ({TaskType}) ignored cancellation for {GracePeriod}.")]
     private partial void LogKilling(int processId, Guid runId, string taskType, TimeSpan gracePeriod);
+
+    [LoggerMessage(EventId = 37, Level = LogLevel.Critical, Message = "Worker process {ProcessId} couldn't be ended and may still be executing run {RunId} ({TaskType}). End it by hand.")]
+    private partial void LogStillThere(int processId, Guid runId, string taskType);
 
     [LoggerMessage(EventId = 34, Level = LogLevel.Debug, Message = "Worker process {ProcessId} couldn't be killed. {Reason}")]
     private partial void LogKillFailed(int processId, string reason);

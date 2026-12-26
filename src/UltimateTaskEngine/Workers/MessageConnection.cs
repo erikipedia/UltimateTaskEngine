@@ -45,8 +45,14 @@ internal sealed class MessageConnection(Stream stream) : IAsyncDisposable
     }
 
     /// <summary>Sends a message. Safe to call from several threads at once.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="cancellationToken">
+    /// Stops waiting for other messages to be sent first. Once this one is on its way it's sent completely, because the
+    /// other side couldn't make sense of a part.
+    /// </param>
     /// <exception cref="InvalidDataException">The message is too large. Nothing was sent.</exception>
-    public async Task SendAsync(WorkerMessage message)
+    /// <exception cref="OperationCanceledException">Cancelled in time. Nothing was sent.</exception>
+    public async Task SendAsync(WorkerMessage message, CancellationToken cancellationToken = default)
     {
         var body = JsonSerializer.SerializeToUtf8Bytes(message, Json);
         if (body.Length > MaxMessageBytes)
@@ -57,7 +63,7 @@ internal sealed class MessageConnection(Stream stream) : IAsyncDisposable
 
         var length = new byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(length, body.Length);
-        await _sending.WaitAsync().ConfigureAwait(false);
+        await _sending.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await stream.WriteAsync(length).ConfigureAwait(false);

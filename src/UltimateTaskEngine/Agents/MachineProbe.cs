@@ -126,7 +126,56 @@ internal sealed class MachineProbe : IMachineProbe
         return null;
     }
 
+    /// <summary>What's free on the computer, or less if this process, or the container or service it's in, may not use it all.</summary>
     private static long? FreeMemory()
+    {
+        if (FreeOnComputer() is not { } free)
+        {
+            return null;
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            free = LimitToControlGroup(free, "/sys/fs/cgroup", "/proc/self/cgroup");
+        }
+
+        return Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - Environment.WorkingSet, 0, free);
+    }
+
+    /// <summary>
+    /// Linux limits containers and services with control groups, each inside another. What's free is the least that any
+    /// of them has left. Only version 2 is read, which every current Linux uses.
+    /// </summary>
+    internal static long LimitToControlGroup(long free, string root, string membership)
+    {
+        try
+        {
+            // "0::/system.slice/agent.service", or "0::/" in most containers.
+            var line = File.ReadLines(membership).FirstOrDefault(l => l.StartsWith("0::/", StringComparison.Ordinal));
+            var groups = line?[4..].Split('/', StringSplitOptions.RemoveEmptyEntries) ?? [];
+            for (var depth = groups.Length; depth >= 0; depth--)
+            {
+                var folder = Path.Combine([root, .. groups[..depth]]);
+                var limitFile = Path.Combine(folder, "memory.max");
+                if (File.Exists(limitFile) && long.TryParse(File.ReadAllText(limitFile), CultureInfo.InvariantCulture, out var limit))
+                {
+                    // Linux takes back cached files that aren't in use, so they count as free.
+                    var used = long.Parse(File.ReadAllText(Path.Combine(folder, "memory.current")), CultureInfo.InvariantCulture);
+                    var cached = File.ReadLines(Path.Combine(folder, "memory.stat")).FirstOrDefault(l => l.StartsWith("inactive_file ", StringComparison.Ordinal));
+                    used -= cached is null ? 0 : long.Parse(cached.Split(' ')[1], CultureInfo.InvariantCulture);
+                    free = Math.Clamp(limit - used, 0, free);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException or IndexOutOfRangeException)
+        {
+            // Without them, what's free on the computer is the best there is.
+        }
+
+        return free;
+    }
+
+    private static long? FreeOnComputer()
     {
         try
         {

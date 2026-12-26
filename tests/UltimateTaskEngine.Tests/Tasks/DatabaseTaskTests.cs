@@ -120,6 +120,21 @@ public sealed class DatabaseTaskTests : IAsyncLifetime
         Assert.Equal(2L, Assert.Single(table.Rows)[0]);
     }
 
+    [Theory]
+    [InlineData("[@ids]")]
+    [InlineData("`@ids`")]
+    [InlineData("\"@ids\"")]
+    public async Task A_list_leaves_quoted_names_alone(string name)
+    {
+        Sql("CREATE TABLE quoted (id INTEGER, [@ids] TEXT, [@ids_0] TEXT)");
+        Sql("INSERT INTO quoted VALUES (1, 'right', 'wrong')");
+
+        var table = await Run<Table>("database.query", new DatabaseQueryInput(
+            "shop", $"SELECT {name} FROM quoted WHERE id IN (@ids)", new Dictionary<string, object?> { ["ids"] = new[] { 1 } }));
+
+        Assert.Equal("right", Assert.Single(table.Rows)[0]);
+    }
+
     [Fact]
     public async Task List_mistakes_are_explained()
     {

@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace UltimateTaskEngine.Hosting;
@@ -70,6 +73,28 @@ internal sealed class JobData
 
         CheckValues(all, _ => true);
         return all.AsReadOnly();
+    }
+
+    /// <summary>
+    /// A text that's the same for runs with the same data, to keep the last success of each apart. Null if the
+    /// pipeline doesn't use the last success, or if the data can't be compared; then the pipeline gets none.
+    /// </summary>
+    public string? Key(IReadOnlyDictionary<string, object?> data)
+    {
+        if (!_pipeline.UsesInputMember(nameof(JobRun.LastSuccessAt)))
+        {
+            return null;
+        }
+
+        try
+        {
+            var values = data.Select(d => KeyValuePair.Create(d.Key.ToUpperInvariant(), d.Value)).OrderBy(d => d.Key, StringComparer.Ordinal);
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(values))));
+        }
+        catch (Exception exception) when (exception is NotSupportedException or JsonException)
+        {
+            return null;
+        }
     }
 
     private void CheckNames(IEnumerable<string> names)
@@ -249,8 +274,11 @@ internal sealed partial class JobRunner(
             }
             catch (Exception exception)
             {
-                // The runs behind it may still work.
+                // The runs behind it may still work. Whoever has this one's id can still find out what became of it.
                 LogNotStarted(exception, job.Name, next.RunId!.Value);
+                history.RecordNotStarted(new RunRecord(
+                    next.RunId.Value, null, null, pipeline.Name, job.Name, next.Trigger, nameof(TaskRunState.Failed),
+                    next.QueuedAt, null, time.GetUtcNow().UtcDateTime, 0, SqliteRunHistory.Describe(exception)));
             }
             finally
             {
@@ -278,17 +306,19 @@ internal sealed partial class JobRunner(
         JobStart start, Action? onSubmitted, CancellationToken cancellationToken)
     {
         var startedAt = time.GetUtcNow().UtcDateTime;
-        var state = await history.GetJobAsync(job.Name, cancellationToken);
-        var input = new JobRun(job.Name, start.Trigger, startedAt, state?.LastSuccessAt, start.FilePath)
-        {
-            Data = start.Data ?? data.Own,
-            Failure = start.Failure,
-        };
-        cancellationToken.ThrowIfCancellationRequested();
-        await history.RecordJobRunAsync(job.Name, startedAt, succeeded: false);
+        var values = start.Data ?? data.Own;
+        var key = data.Key(values);
         PipelineRunHandle handle;
         try
         {
+            var lastSuccessAt = key is null ? null : await history.GetLastSuccessAsync(job.Name, key, cancellationToken);
+            var input = new JobRun(job.Name, start.Trigger, startedAt, lastSuccessAt, start.FilePath)
+            {
+                Data = values,
+                Failure = start.Failure,
+            };
+            cancellationToken.ThrowIfCancellationRequested();
+            await history.RecordJobRunAsync(job.Name, startedAt, succeeded: false, dataKey: null);
             handle = engine.Submit(pipeline, pipeline.UsesInput ? input : null, start.RunId);
         }
         catch (InvalidOperationException exception) when (cancellationToken.IsCancellationRequested)
@@ -296,7 +326,7 @@ internal sealed partial class JobRunner(
             // The engine began to stop a moment ago.
             throw new OperationCanceledException(exception.Message, exception, cancellationToken);
         }
-        catch (ArgumentException exception)
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             ReportFailure(start, null, exception);
             throw;
@@ -310,7 +340,7 @@ internal sealed partial class JobRunner(
         var result = await handle.Completion;
         if (result.Succeeded)
         {
-            await history.RecordJobRunAsync(job.Name, startedAt, succeeded: true);
+            await history.RecordJobRunAsync(job.Name, startedAt, succeeded: true, key);
             LogSucceeded(job.Name, handle.Run.Id, time.GetUtcNow().UtcDateTime - startedAt);
         }
         else
@@ -528,10 +558,20 @@ internal sealed partial class FilePoller(JobRunner runner, FileTrigger trigger, 
                 continue;
             }
 
+            // The files before it may have taken long, so it's compared once more. A newer version is seen next time.
+            if (Stamp(file.Path) != file)
+            {
+                continue;
+            }
+
             _settling.Remove(file.Path);
             await HandleAsync(file, cancellationToken);
         }
     }
+
+    /// <summary>How the file is now, under the path it was found at. Null if it isn't there.</summary>
+    private static FileStamp? Stamp(string path) =>
+        new FileInfo(path) is { Exists: true } file ? new FileStamp(path, file.Length, file.LastWriteTimeUtc) : null;
 
     private static bool CanTake(string path)
     {
@@ -558,8 +598,22 @@ internal sealed partial class FilePoller(JobRunner runner, FileTrigger trigger, 
             return;
         }
 
+        if (result.State == TaskRunState.Cancelled)
+        {
+            // Only the engine cancels a job's run, when it stops. The file did nothing wrong, so it's taken again next
+            // time. Until the host stops too, there's nothing left to do here.
+            LogLeft(runner.Job.Name, file.Path);
+            await Task.Delay(Timeout.InfiniteTimeSpan, time, cancellationToken);
+            return;
+        }
+
         var target = result.Succeeded ? trigger.Options.DoneFolder : trigger.Options.FailedFolder;
-        if (target is not null)
+        if (target is not null && Stamp(file.Path) is { } now && now != file)
+        {
+            // Another file came in under the same name. It stays, and is taken next time.
+            LogReplaced(runner.Job.Name, file.Path);
+        }
+        else if (target is not null)
         {
             try
             {
@@ -571,7 +625,16 @@ internal sealed partial class FilePoller(JobRunner runner, FileTrigger trigger, 
                 }
 
                 File.Move(file.Path, destination);
-                LogMoved(runner.Job.Name, file.Path, destination);
+                if (Stamp(destination) is { } moved && moved with { Path = file.Path } != file)
+                {
+                    // It was replaced at the very last moment, so what was moved is the new one.
+                    File.Move(destination, file.Path);
+                    LogReplaced(runner.Job.Name, file.Path);
+                }
+                else
+                {
+                    LogMoved(runner.Job.Name, file.Path, destination);
+                }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -591,6 +654,12 @@ internal sealed partial class FilePoller(JobRunner runner, FileTrigger trigger, 
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {Job} moved {File} to {Destination}")]
     private partial void LogMoved(string job, string file, string destination);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {Job} was stopped while it handled {File}. The file stays where it is and is taken again after the next start")]
+    private partial void LogLeft(string job, string file);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {Job} found a new version of {File} after handling the old one. It stays, and is taken next")]
+    private partial void LogReplaced(string job, string file);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {Job} couldn't move {File} to {Folder}")]
     private partial void LogNotMoved(Exception error, string job, string file, string folder);

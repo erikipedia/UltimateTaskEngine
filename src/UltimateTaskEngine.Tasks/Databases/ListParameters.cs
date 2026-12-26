@@ -37,7 +37,7 @@ internal static class ListParameters
                 names.Add(parameter.ParameterName);
             }
 
-            command.CommandText = Replace(command.CommandText, syntax, name, string.Join(", ", names));
+            command.CommandText = Replace(command.CommandText, syntax, IsSqlite(command), name, string.Join(", ", names));
         }
     }
 
@@ -75,11 +75,15 @@ internal static class ListParameters
             : throw new ArgumentException($"The list in parameter '{name}' is empty, which SQL doesn't allow. Use \"when\" to skip the step then.");
     }
 
+    // It shares its syntax settings with PostgreSQL, where [@ids] is part of an array and not a name.
+    private static bool IsSqlite(DbCommand command) => command.GetType().Name.StartsWith("Sqlite", StringComparison.OrdinalIgnoreCase);
+
     // Leaves texts, quoted names and comments alone.
-    private static string Replace(string sql, DatabaseSyntax syntax, string name, string replacement)
+    private static string Replace(string sql, DatabaseSyntax syntax, bool isSqlite, string name, string replacement)
     {
         var text = syntax.IsMySql ? @"'(?:[^'\\]|\\.|'')*'|""(?:[^""\\]|\\.|"""")*""" : @"'(?:[^']|'')*'|""(?:[^""]|"""")*""";
-        var quoted = syntax.IsSqlServer ? @"|\[(?:[^\]]|\]\])*\]" : syntax.IsMySql ? "|`[^`]*`" : "";
+        var quoted = syntax.IsSqlServer ? @"|\[(?:[^\]]|\]\])*\]" : syntax.IsMySql ? "|`[^`]*`"
+            : isSqlite ? @"|\[[^\]]*\]|`[^`]*`" : "";
         var prefix = Regex.Escape(syntax.ParameterPrefix);
         var found = false;
         var result = Regex.Replace(

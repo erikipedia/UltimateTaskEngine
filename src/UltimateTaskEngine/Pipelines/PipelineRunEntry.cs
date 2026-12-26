@@ -144,6 +144,7 @@ internal sealed class PipelineRunEntry : RunEntry
         {
             int index;
             string? skipReason;
+            Exception? problem = null;
             lock (_gate)
             {
                 if (!_ready.TryDequeue(out index))
@@ -152,10 +153,30 @@ internal sealed class PipelineRunEntry : RunEntry
                     return;
                 }
 
-                skipReason = _skipReasons[index] ?? CheckConditions(_pipeline.Nodes[index]);
+                skipReason = _skipReasons[index];
+                if (skipReason is null)
+                {
+                    try
+                    {
+                        skipReason = CheckConditions(_pipeline.Nodes[index]);
+                    }
+                    catch (Exception exception)
+                    {
+                        // Such as an empty value, which is neither true nor false.
+                        problem = exception;
+                    }
+                }
             }
 
-            if (skipReason is not null)
+            if (problem is not null)
+            {
+                // The first move fails if the step was cancelled meanwhile.
+                if (_tracker.TryMove(_steps[index], TaskRunState.Created, TaskRunState.WaitingForChildren))
+                {
+                    _tracker.TryMove(_steps[index], TaskRunState.WaitingForChildren, TaskRunState.Failed, problem.Message, problem);
+                }
+            }
+            else if (skipReason is not null)
             {
                 _tracker.TryMove(_steps[index], TaskRunState.Created, TaskRunState.Skipped, skipReason);
             }

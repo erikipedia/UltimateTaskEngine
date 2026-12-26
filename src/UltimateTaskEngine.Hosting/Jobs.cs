@@ -11,7 +11,10 @@ namespace UltimateTaskEngine.Hosting;
 /// What started the run: <c>schedule</c>, <c>file</c>, <c>manual</c>, <c>queue</c>, or <c>failure</c> when another job failed.
 /// </param>
 /// <param name="StartedAt">When this run started, in UTC.</param>
-/// <param name="LastSuccessAt">When the last successful run of the job started, in UTC, or null if none has succeeded yet.</param>
+/// <param name="LastSuccessAt">
+/// When the last successful run of the job with the same <see cref="Data"/> started, in UTC, or null if none has
+/// succeeded yet. So a run with other data doesn't change what the next one fetches.
+/// </param>
 /// <param name="FilePath">For a run started by a file, the file's full path.</param>
 public sealed record JobRun(string Job, string Trigger, DateTime StartedAt, DateTime? LastSuccessAt, string? FilePath)
 {

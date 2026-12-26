@@ -440,8 +440,9 @@ public sealed partial class TaskAgent
             exception.GetType().ToString(),
             exception.Message,
             exception.ToString(),
-            !_registry.TryGet(task.Run.TaskType, out var descriptor)
-                || descriptor.Policy.IsWorthRetrying(exception, task.Run.RunId, task.Run.TaskType, _logger)),
+            exception is not WorkerLostException { IsSafeToRetry: false }
+                && (!_registry.TryGet(task.Run.TaskType, out var descriptor)
+                    || descriptor.Policy.IsWorthRetrying(exception, task.Run.RunId, task.Run.TaskType, _logger))),
         LeaseId: task.LeaseId);
 
     private static void Send(MessageConnection connection, WorkerMessage message) =>

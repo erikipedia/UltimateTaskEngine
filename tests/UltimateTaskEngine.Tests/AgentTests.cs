@@ -136,6 +136,47 @@ public sealed class AgentTests : IAsyncLifetime
         Assert.Equal(0, info.Load.Running);
     }
 
+    [Theory]
+    [InlineData("0::/", "max", "300", 1000)]
+    [InlineData("0::/", "500", "300", 250)]
+    [InlineData("0::/", "5000", "300", 1000)]
+    [InlineData("0::/", "100", "300", 0)]
+    [InlineData("0::/system/agent", "max", "300", 120)]
+    [InlineData("0::/system/agent", "150", "100", 100)]
+    [InlineData("4:memory:/old", "500", "300", 250)]
+    [InlineData("0::/", "500", "unreadable", 1000)]
+    public void Free_memory_is_no_more_than_a_container_or_service_may_use(string membership, string max, string current, long expected)
+    {
+        var root = Directory.CreateTempSubdirectory("ute-cgroup-").FullName;
+        try
+        {
+            var own = Directory.CreateDirectory(Path.Combine(root, "system", "agent")).FullName;
+            var isInside = membership.EndsWith("agent", StringComparison.Ordinal);
+            Write(isInside ? own : root, max, current);
+            if (isInside)
+            {
+                // The group around it has 120 left.
+                Write(Path.Combine(root, "system"), "200", "130");
+            }
+
+            var file = Path.Combine(root, "membership");
+            File.WriteAllText(file, $"{membership}\n");
+
+            Assert.Equal(expected, MachineProbe.LimitToControlGroup(1000, root, file));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        static void Write(string folder, string max, string current)
+        {
+            File.WriteAllText(Path.Combine(folder, "memory.max"), $"{max}\n");
+            File.WriteAllText(Path.Combine(folder, "memory.current"), $"{current}\n");
+            File.WriteAllText(Path.Combine(folder, "memory.stat"), "anon 10\ninactive_file 50\nactive_file 7\n");
+        }
+    }
+
     [Fact]
     public void The_real_probe_measures_this_computer()
     {
@@ -220,6 +261,53 @@ public sealed class AgentTests : IAsyncLifetime
         Assert.InRange(learned, TimeSpan.FromSeconds(3.9), TimeSpan.FromSeconds(10));
         Assert.Contains(server.Log.Entries, e => e.Message.Contains("goes to agent quick", StringComparison.Ordinal)
             && e.Message.Contains("expected to take", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_welcome_comes_before_any_work()
+    {
+        var server = Server();
+        var run = server.Engine.Submit("agent.who", "hi");
+
+        await using var agent = await RawAgentAsync(server, "a");
+
+        Assert.IsType<AgentWelcome>(await agent.ReadAsync().WaitAsync(EngineFixture.Limit));
+        Assert.Equal(run.Run.Id, Assert.IsType<RunTask>(await agent.ReadAsync().WaitAsync(EngineFixture.Limit)).Run.RunId);
+    }
+
+    [Fact]
+    public async Task A_time_limit_counts_while_the_input_is_being_sent()
+    {
+        // Silence is allowed for much longer than the test takes.
+        var server = Server(
+            engine =>
+            {
+                engine.Options.CancellationGracePeriod = TimeSpan.FromMilliseconds(200);
+                engine.ConfigureTask("agent.who", policy => (policy.Timeout, policy.MaxAttempts) = (TimeSpan.FromSeconds(1), 1));
+            },
+            heartbeat: TimeSpan.FromMinutes(1));
+
+        // It never reads what comes after the welcome.
+        await using var agent = await RawAgentAsync(server, "a");
+        Assert.IsType<AgentWelcome>(await agent.ReadAsync().WaitAsync(EngineFixture.Limit));
+
+        var result = await server.RunAsync("agent.who", new string('x', 50_000_000));
+
+        Assert.Equal(TaskRunState.TimedOut, result.State);
+        Assert.Equal(1, Assert.Single(server.Engine.Agents).Running);
+    }
+
+    /// <summary>Connects and says hello like an agent, and leaves the rest to the test.</summary>
+    private async Task<MessageConnection> RawAgentAsync(EngineFixture server, string id)
+    {
+        var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, server.Engine.AgentServerPort!.Value);
+        var ssl = new System.Net.Security.SslStream(client.GetStream(), leaveInnerStreamOpen: false, (_, _, _, _) => true);
+        await ssl.AuthenticateAsClientAsync("localhost");
+        var connection = new MessageConnection(ssl);
+        await connection.SendAsync(new AgentHello(
+            AgentHello.CurrentVersion, id, _keys[id], "raw", 1, [], [new TaskSignature("agent.who", typeof(string).ToString(), typeof(string).ToString(), false)]));
+        return connection;
     }
 
     [Fact]

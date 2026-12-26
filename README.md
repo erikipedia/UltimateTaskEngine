@@ -171,7 +171,7 @@ var definition = new PipelineBuilder("route")
 
 `table.has-rows` answers for a table: whether it has any rows, or `atLeast` and `atMost` so many, of all rows or of those that meet conditions or a formula.
 
-In JSON, add `"when": { "from": "is-urgent" }` or `"unless": { "from": "is-urgent" }` to the step. Skipping a step also skips every step that depends on it. The others carry on, and the pipeline can still succeed.
+In JSON, add `"when": { "from": "is-urgent" }` or `"unless": { "from": "is-urgent" }` to the step. Skipping a step also skips every step that depends on it. A condition that turns out empty, neither true nor false, fails the step. The others carry on, and the pipeline can still succeed.
 
 ### When tasks fail
 
@@ -482,7 +482,7 @@ A pipeline can do whatever the database account can, so give that account only t
 - A next page outside the connection's base address is an error, so a login never goes to another server.
 - More than `maxPages` pages (1000 unless you change it) is an error, in case a list never ends.
 
-**Busy services** are waited for. When one answers 429 (too many requests), the request is sent again after as long as it asks, or after 1, 2, 4... seconds if it doesn't say. When it answers 503 (unavailable), that only happens if it says how long. `web.MaxBusyWait` limits the waiting for each request, and is 2 minutes unless you change it; zero turns it off.
+**Busy services** are waited for. When one answers 429 (too many requests), the request is sent again after as long as it asks, or after 1, 2, 4... seconds if it doesn't say. When it answers 503 (unavailable), that only happens if it says how long, and only for requests that read (GET, HEAD and OPTIONS): the service may already have handled a change, such as a payment. For a service that ignores what it has already had, `web.ResendChangesWhenUnavailable = true` sends changes again too. `web.MaxBusyWait` limits the waiting for each request, and is 2 minutes unless you change it; zero turns it off.
 
 ### Email
 
@@ -661,7 +661,7 @@ The optional package `UltimateTaskEngine.Tasks.Pdf` adds `pdf.create`, which mak
 
 ### Tasks that might crash or hang
 
-A task type can run in a separate process. If it crashes, runs out of memory or ignores its time limit, only that process is lost, and the engine starts a new one.
+A task type can run in a separate process. If it crashes, runs out of memory or ignores its time limit, only that process is lost, and the engine starts a new one. If the operating system can't end a process, the log says so, and its task isn't tried again while it may still be running.
 
 The worker process is your own application, started a second time. So check for that right after building the services:
 
@@ -712,14 +712,15 @@ builder.Services.AddTaskEngineHost(host =>
 
 Jobs can also come from configuration with `host.AddJobs(configuration.GetSection("Jobs"))`; see the example in `samples/UltimateTaskEngine.Samples.Service`.
 
-- **What a job's pipeline gets.** Its input is a `JobRun`: the job's name, what started it, when, the file's path for a file, and when the job last succeeded. `"from": "$input.lastSuccessAt"` gives a database query only what changed since then.
+- **What a job's pipeline gets.** Its input is a `JobRun`: the job's name, what started it, when, the file's path for a file, and when the job last succeeded with the same data. `"from": "$input.lastSuccessAt"` gives a database query only what changed since then. It's empty the first time, and again after a change in the job's data.
 - **Schedules** are cron, with a time zone and daylight saving time. A run that falls due while the last one is still going is skipped, and the log says so. A run missed while the engine wasn't running is logged, but not made up unless the job says `runMissed`.
-- **Files** are taken one at a time, oldest first, once they've stayed unchanged for a while and nothing has them open. Each file is handled once; a file that changes counts as new. It can be moved to a done or failed folder afterwards.
-- **Restarts.** Runs that were going when the engine stopped are marked `Interrupted` and logged when it starts again. They aren't run again by themselves.
+- **Files** are taken one at a time, oldest first, once they've stayed unchanged for a while and nothing has them open. Each file is handled once, for as long as it's there; a file that changes counts as new, also if that happens while the old version is being handled. It can be moved to a done or failed folder afterwards. If the application stops halfway through a file, the file stays where it is and is taken again after the next start, so let its pipeline write all or nothing, or in a way that's safe to repeat.
+- **Restarts.** Runs that were going when the engine stopped are marked `Interrupted` and logged when it starts again. They aren't run again by themselves, except for files.
+- **One copy at a time.** A second copy of the application with the same history file doesn't start, because both would run the same jobs. The first one keeps a file next to the history open for this, `history.db.lock`. Another program that locks the history, such as a backup, makes jobs wait until it's done. Copies with different history files don't know about each other, so don't let them watch the same folder.
 - **Mistakes stop the start.** Every job is checked before anything starts, and the error lists every problem: an unknown task, a wrong type, a missing folder, a bad schedule, an unknown setting.
 - **A fatal error stops the application,** with exit code 1, so a service manager can restart it.
 - **Status API.** Read-only JSON on 127.0.0.1: `GET /status` (the jobs, their next and last runs), `GET /agents` (connected agents: their computers, load, task types and learned run times), `GET /runs?job=…&limit=…` and `GET /runs/{id}` (a run and its steps, with their errors). It answers only requests addressed to `localhost` or `127.0.0.1`, and has no login because it can't change anything and other computers can't reach it.
-- History is kept for 30 days unless told otherwise.
+- Runs are kept for 30 days unless told otherwise. Older ones are deleted at the start and once a day.
 
 ### Data for a job
 
@@ -765,7 +766,7 @@ record ReportRequest(string Region);
 
 - At most 100 runs of a job wait, unless the job says `WithQueueLimit(…)` (`queueLimit` in configuration). One more is a `JobQueueFullException`.
 - **Runs that are still waiting when the application stops are lost.** The log lists their ids. The run that's going finishes as usual.
-- The status API shows how many are waiting, and `GET /runs/{id}` says `Waiting` until the run starts.
+- The status API shows how many are waiting, and `GET /runs/{id}` says `Waiting` until the run starts. A run that can't be started ends up in the history as `Failed`.
 - A schedule that falls due while queued runs are going is skipped, as always.
 
 ### When a job fails

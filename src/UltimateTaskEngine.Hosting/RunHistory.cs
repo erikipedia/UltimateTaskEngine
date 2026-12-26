@@ -33,7 +33,7 @@ public sealed record RunRecord(
 /// <summary>A job's progress, as the history keeps it.</summary>
 /// <param name="Job">The job's name.</param>
 /// <param name="LastStartedAt">When its last run started, in UTC.</param>
-/// <param name="LastSuccessAt">When its last successful run started, in UTC.</param>
+/// <param name="LastSuccessAt">When its last successful run started, in UTC, whatever data it had.</param>
 public sealed record JobState(string Job, DateTime? LastStartedAt, DateTime? LastSuccessAt);
 
 /// <summary>A file as it was when a job took it. A file that's changed since counts as new.</summary>
@@ -50,16 +50,24 @@ public interface IRunHistory
 {
     /// <summary>
     /// Gets ready, and marks every run that hadn't ended as <c>Interrupted</c>: the engine stopped while it was
-    /// going. Called once, before anything else.
+    /// going. Called once, before anything else. Only one application at a time may use a history, because a second
+    /// one would start the same jobs and mark the first one's runs as interrupted.
     /// </summary>
     /// <param name="cancellationToken">Stops waiting.</param>
     /// <returns>The pipeline and task runs that were interrupted; not their steps.</returns>
+    /// <exception cref="InvalidOperationException">Another application is using this history.</exception>
     Task<IReadOnlyList<RunRecord>> OpenAsync(CancellationToken cancellationToken);
 
     /// <summary>Records a state change. Must return at once: it's called while the engine works.</summary>
     /// <param name="run">The run.</param>
     /// <param name="transition">The change.</param>
     void Record(TaskRun run, TaskRunTransition transition);
+
+    /// <summary>
+    /// Records a run that was accepted, so its id is known to someone, but that couldn't start. Must return at once.
+    /// </summary>
+    /// <param name="run">The run, as it should show. Not recorded if the history already has it.</param>
+    void RecordNotStarted(RunRecord run);
 
     /// <summary>Records which job started a run. Must return at once.</summary>
     /// <param name="runId">The run.</param>
@@ -71,10 +79,24 @@ public interface IRunHistory
     /// <param name="job">The job.</param>
     /// <param name="startedAt">When the run started, in UTC.</param>
     /// <param name="succeeded">Whether it's done and succeeded, rather than just started.</param>
+    /// <param name="dataKey">
+    /// For a run that succeeded, a short text that's the same for runs with the same data, see
+    /// <see cref="GetLastSuccessAsync"/>. Null if that needn't be kept.
+    /// </param>
     /// <returns>A task that completes once it's stored.</returns>
-    Task RecordJobRunAsync(string job, DateTime startedAt, bool succeeded);
+    Task RecordJobRunAsync(string job, DateTime startedAt, bool succeeded, string? dataKey);
 
-    /// <summary>Records that a job has dealt with a file, so that it isn't taken again.</summary>
+    /// <summary>Gets when the last successful run of a job with the same data started.</summary>
+    /// <param name="job">The job.</param>
+    /// <param name="dataKey">The text that was given for that data.</param>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    /// <returns>When it started, in UTC, or null if none has succeeded.</returns>
+    Task<DateTime?> GetLastSuccessAsync(string job, string dataKey, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Records that a job has dealt with a file, so that it isn't taken again. Must be kept for as long as the file is
+    /// there, or it's handled twice.
+    /// </summary>
     /// <param name="job">The job.</param>
     /// <param name="file">The file as it was taken.</param>
     /// <param name="runId">The run that dealt with it.</param>
@@ -107,7 +129,7 @@ public interface IRunHistory
     /// <returns>The run and its steps in the order they were created, or null if it isn't known.</returns>
     Task<(RunRecord Run, IReadOnlyList<RunRecord> Steps)?> GetRunAsync(Guid id, CancellationToken cancellationToken);
 
-    /// <summary>Waits until everything recorded so far is stored.</summary>
+    /// <summary>Waits until everything recorded so far is stored, or has been given up on, which the log says.</summary>
     /// <param name="cancellationToken">Stops waiting.</param>
     /// <returns>A task that completes once it's stored.</returns>
     Task FlushAsync(CancellationToken cancellationToken);

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -60,6 +61,9 @@ public sealed class WorkerProcessOptions
         IncludeFields = true,
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
+
+    /// <summary>Ends a process and what it started. Replaceable so that tests can make it fail.</summary>
+    internal Action<Process> EndProcess { get; set; } = process => process.Kill(entireProcessTree: true);
 
     internal (string FileName, IEnumerable<string> Arguments) GetCommand()
     {

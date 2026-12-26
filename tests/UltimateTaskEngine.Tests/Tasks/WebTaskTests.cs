@@ -324,6 +324,7 @@ public sealed class WebTaskTests : IAsyncLifetime
     public async Task Busy_service_is_asked_again_when_it_says(HttpStatusCode status, string? retryAfter, int seconds)
     {
         _service.Answer = _ => _service.Requests.Count > 1 ? Text("done") : Busy(status, retryAfter);
+        _options.ResendChangesWhenUnavailable = true;
         var run = _fixture.Engine.Submit("web.send", new WebSendInput("orders", "new", "{}"));
         await EngineFixture.UntilAsync(() => _fixture.Log.Entries.Any(e => e.Message.Contains($"Trying again in {seconds} s")));
 
@@ -335,6 +336,23 @@ public sealed class WebTaskTests : IAsyncLifetime
         Assert.Equal(200, (await run.Completion).GetOutput<WebResult>().Status);
         Assert.Equal(["{}", "{}"], _service.Requests.Select(r => r.Body));
         Assert.All(_service.Requests, r => Assert.Contains("X-Key: very-secret", r.Headers));
+    }
+
+    [Fact]
+    public async Task A_change_is_not_sent_again_after_a_503()
+    {
+        _service.Answer = _ => _service.Requests.Count > 1 ? Text("done") : Busy(HttpStatusCode.ServiceUnavailable, "7");
+
+        Assert.Contains("gave status 503", (await Error("web.send", new WebSendInput("orders", "pay", "{}"))).Message);
+        Assert.Single(_service.Requests);
+        Assert.Contains(_fixture.Log.Entries, e => e.Message.Contains("The POST isn't sent again"));
+
+        // Reading changes nothing, so that's still tried again.
+        _service.Requests.Clear();
+        var run = _fixture.Engine.Submit("web.get", new WebGetInput("orders", "a"));
+        await EngineFixture.UntilAsync(() => run.Completion.IsCompleted, () => _time.Advance(TimeSpan.FromMilliseconds(100)));
+        Assert.True((await run.Completion).Succeeded);
+        Assert.Equal(2, _service.Requests.Count);
     }
 
     [Fact]

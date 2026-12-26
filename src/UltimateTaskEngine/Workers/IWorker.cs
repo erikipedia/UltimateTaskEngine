@@ -33,6 +33,8 @@ internal sealed record AttemptOutcome(
 
     public static AttemptOutcome FromError(TaskRunEntry entry, Exception error, CancellationToken timeout) => error switch
     {
+        WorkerLostException { IsSafeToRetry: false } =>
+            (timeout.IsCancellationRequested ? TimedOut(entry, error) : new(TaskRunState.WorkerLost, Error: error)) with { WorthRetrying = false },
         OperationCanceledException when entry.CancellationToken.IsCancellationRequested => Cancelled(entry),
 
         // Whatever it threw, the time limit is the likely cause. Some libraries wrap cancellation in their own errors.

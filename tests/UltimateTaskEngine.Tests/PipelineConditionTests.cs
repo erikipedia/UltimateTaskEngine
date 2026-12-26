@@ -114,6 +114,24 @@ public class PipelineConditionTests
     }
 
     [Fact]
+    public async Task An_empty_condition_fails_the_pipeline()
+    {
+        await using var fixture = new EngineFixture(engine => engine.AddTask<NullFlagTask>());
+        fixture.Engine.Start();
+
+        var handle = fixture.Submit(new PipelineBuilder("empty")
+            .Step("flag", "test.null-flag")
+            .Step("next", "toy.describe-run").When(StepInput.From("flag.allowed"))
+            .Step("after", "toy.describe-run", null, "next"));
+        var result = await handle.Completion.WaitAsync(EngineFixture.Limit);
+
+        Assert.Equal(Failed, result.State);
+        Assert.Equal("next", Assert.IsType<PipelineStepException>(result.Error).StepId);
+        Assert.Contains("'flag.allowed' is null", handle.Steps["next"].Error!.Message);
+        Assert.Equal(Cancelled, handle.Steps["after"].State);
+    }
+
+    [Fact]
     public async Task Very_long_chain_can_be_skipped()
     {
         await using var fixture = new EngineFixture();
@@ -139,4 +157,13 @@ public class PipelineConditionTests
         Assert.Throws<InvalidOperationException>(
             () => new PipelineBuilder("x").Step("a", "toy.gate").Unless(StepInput.Pipeline).Unless(StepInput.Pipeline));
     }
+}
+
+public sealed record NullFlag(bool? Allowed);
+
+[TaskType("test.null-flag")]
+public sealed class NullFlagTask : ITask<None, NullFlag>
+{
+    public Task<NullFlag> ExecuteAsync(None input, TaskContext context, CancellationToken cancellationToken) =>
+        Task.FromResult(new NullFlag(null));
 }
