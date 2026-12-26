@@ -3,6 +3,7 @@
     <Project Path="samples/UltimateTaskEngine.Samples.Accounting/UltimateTaskEngine.Samples.Accounting.csproj" />
     <Project Path="samples/UltimateTaskEngine.Samples.AccountingDemo/UltimateTaskEngine.Samples.AccountingDemo.csproj" />
     <Project Path="samples/UltimateTaskEngine.Samples.Agent/UltimateTaskEngine.Samples.Agent.csproj" />
+    <Project Path="samples/UltimateTaskEngine.Samples.CsvToDatabase/UltimateTaskEngine.Samples.CsvToDatabase.csproj" />
     <Project Path="samples/UltimateTaskEngine.Samples.Service/UltimateTaskEngine.Samples.Service.csproj" />
   </Folder>
   <Folder Name="/src/">

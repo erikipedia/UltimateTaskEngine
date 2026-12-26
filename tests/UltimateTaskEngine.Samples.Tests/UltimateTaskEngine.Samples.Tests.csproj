@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\samples\UltimateTaskEngine.Samples.AccountingDemo\UltimateTaskEngine.Samples.AccountingDemo.csproj" />
+    <ProjectReference Include="..\..\samples\UltimateTaskEngine.Samples.CsvToDatabase\UltimateTaskEngine.Samples.CsvToDatabase.csproj" />
   </ItemGroup>
 
 </Project>

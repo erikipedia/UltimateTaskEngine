@@ -1,0 +1,23 @@
+{
+  "name": "import-orders",
+  "steps": [
+    { "id": "file", "task": "file.read-text", "input": { "fields": {
+        "path": { "from": "$input" } } } },
+    { "id": "orders", "task": "table.from-csv", "input": { "fields": {
+        "text": { "from": "file" },
+        "columns": { "value": [
+          { "name": "id", "type": "integer" },
+          { "name": "ordered", "type": "date" },
+          { "name": "total", "type": "decimal" }] } } } },
+    { "id": "paid", "task": "table.filter", "input": { "fields": {
+        "table": { "from": "orders" },
+        "formula": { "value": "status = 'paid'" } } } },
+    { "id": "save", "task": "database.write", "input": { "fields": {
+        "database": { "value": "shop" },
+        "rows": { "from": "paid" },
+        "tableName": { "value": "orders" },
+        "mode": { "value": "upsert" },
+        "keys": { "value": ["id"] } } } }
+  ],
+  "output": "save"
+}

@@ -1,0 +1,5 @@
+id,customer,ordered,status,total
+1001,Corner Bakery,2026-01-05,paid,120.50
+1002,Blue Bicycle Shop,2026-01-10,open,80.00
+1003,Harbor Books,2026-01-12,paid,45.90
+1004,"Hill Street Café, Main Hall",2026-01-15,paid,310.00

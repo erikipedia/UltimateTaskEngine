@@ -32,4 +32,4 @@ var result = await engine.Submit("text.word-count", "one two three").Completion;
 Console.WriteLine(result.GetOutput<int>()); // 3
 ```
 
-Pipelines, jobs, agents and all ready-made tasks are described in the README of the source repository.
+Pipelines, jobs, agents and all ready-made tasks are described in the guide of the source repository. It also says what survives a crash and what can run twice, so read that before you rely on it.
