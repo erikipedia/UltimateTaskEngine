@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>UltimateTaskEngine.Tasks</RootNamespace>
+    <PackageId>UltimateTaskEngine.Tasks.Pdf</PackageId>
+    <Description>PDF tasks for UltimateTaskEngine: make reports with text, tables and images.</Description>
+    <PackageTags>task-engine;pipeline;pdf;report;dotnet</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Apache-2.0. Writes the PDF; where things go on the page is our own. In a package of its own, so that nobody else has to download it. -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UltimateTaskEngine.Tasks\UltimateTaskEngine.Tasks.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UltimateTaskEngine.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,36 @@
+<Project>
+  <!-- Shared settings for every project in the repo. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- All packages share one version. -->
+    <Version>0.1.0</Version>
+    <Authors>Erik Johnson</Authors>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <Copyright>Copyright 2026 Erik Johnson</Copyright>
+    <RepositoryType>git</RepositoryType>
+    <!-- The repository's address comes from the git remote, so that it isn't written down here. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Lets users of the packages step into the source while debugging. -->
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <!-- Leaves the folders of the computer that built it out of what's published. -->
+    <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The Apache license asks that NOTICE goes along with every copy. -->
+    <None Include="$(MSBuildThisFileDirectory)NOTICE" Pack="true" PackagePath="\" Visible="false" />
+    <!-- Shorter than the repository's README, whose links wouldn't work on nuget.org. -->
+    <None Include="$(MSBuildThisFileDirectory)eng/package-readme.md" Pack="true" PackagePath="\README.md" Visible="false" />
+  </ItemGroup>
+</Project>

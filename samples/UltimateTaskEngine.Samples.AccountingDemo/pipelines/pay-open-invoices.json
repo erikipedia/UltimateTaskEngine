@@ -1,0 +1,36 @@
+{
+  "name": "pay-open-invoices",
+  "steps": [
+    { "id": "open", "task": "accounting.read-invoices", "input": { "fields": {
+        "status": { "value": "open" } } } },
+    { "id": "due", "task": "table.filter", "input": { "fields": {
+        "table": { "from": "open" },
+        "conditions": { "list": [
+          { "fields": {
+              "column": { "value": "dueOn" },
+              "operator": { "value": "lessThanOrEqual" },
+              "value": { "from": "$input.payOn" } } }] } } } },
+    { "id": "numbered", "task": "table.calculate", "input": { "fields": {
+        "table": { "from": "due" },
+        "name": { "value": "reference" },
+        "formula": { "value": "CONCAT('PAY-', number)" } } } },
+    { "id": "dated", "task": "table.calculate", "input": { "fields": {
+        "table": { "from": "numbered" },
+        "name": { "value": "paidOn" },
+        "formula": { "value": "payOn" },
+        "values": { "fields": { "payOn": { "from": "$input.payOn" } } } } } },
+    { "id": "payments", "task": "table.select", "input": { "fields": {
+        "table": { "from": "dated" },
+        "columns": { "value": [
+          { "from": "id", "to": "invoiceId" },
+          { "from": "customer" },
+          { "from": "open", "to": "amount" },
+          { "from": "paidOn", "type": "date" },
+          { "from": "reference" }] } } } },
+    { "id": "write", "task": "accounting.write-payments", "input": { "fields": {
+        "payments": { "from": "payments" } } } },
+    { "id": "report", "task": "table.to-csv", "input": { "fields": {
+        "table": { "from": "write" } } } }
+  ],
+  "output": "report"
+}

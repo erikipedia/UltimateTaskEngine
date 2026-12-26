@@ -1,0 +1,21 @@
+<Project>
+  <!--
+    Denylist check: fails the build if any banned term appears in the repo.
+    The term list lives OUTSIDE the repo so the terms are never committed:
+      - $(UTE_DENYLIST) if that environment variable is set, otherwise
+      - %USERPROFILE%\.config\ultimatetaskengine\denylist.txt (or ~/.config/... on Linux/macOS).
+    If no list is found, the check is skipped with a warning-free message.
+    It runs once per build, with the library project, which every other project depends on.
+  -->
+  <PropertyGroup>
+    <UteRepoRoot>$(MSBuildThisFileDirectory)</UteRepoRoot>
+    <UteDenylist Condition="'$(UTE_DENYLIST)' != ''">$(UTE_DENYLIST)</UteDenylist>
+    <UteDenylist Condition="'$(UteDenylist)' == ''">$([System.IO.Path]::Combine($([System.Environment]::GetFolderPath(SpecialFolder.UserProfile)), '.config', 'ultimatetaskengine', 'denylist.txt'))</UteDenylist>
+  </PropertyGroup>
+
+  <Target Name="UteDenylistCheck" BeforeTargets="CoreCompile" Condition="'$(UteSkipDenylist)' != 'true' and '$(MSBuildProjectName)' == 'UltimateTaskEngine'">
+    <Message Importance="high" Text="Denylist check skipped: no list at $(UteDenylist)." Condition="!Exists('$(UteDenylist)')" />
+    <Exec Condition="Exists('$(UteDenylist)')"
+          Command="pwsh -NoProfile -NonInteractive -File &quot;$(UteRepoRoot)eng/check-denylist.ps1&quot; -Root &quot;$(UteRepoRoot.TrimEnd('\').TrimEnd('/'))&quot; -Denylist &quot;$(UteDenylist)&quot;" />
+  </Target>
+</Project>

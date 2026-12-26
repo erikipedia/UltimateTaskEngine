@@ -1,0 +1,77 @@
+# Builds and tests on Windows and Linux, and makes the packages without publishing them.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Optional: the words that must never be in the repository, one per line, in the secret DENYLIST. Pull requests from
+      # forks don't get the secret, so for them the build skips the check.
+      - name: Prepare the denylist
+        shell: pwsh
+        env:
+          DENYLIST: ${{ secrets.DENYLIST }}
+        run: |
+          if ($env:DENYLIST) {
+            $file = Join-Path $env:RUNNER_TEMP 'denylist.txt'
+            Set-Content -LiteralPath $file -Value $env:DENYLIST
+            "UTE_DENYLIST=$file" >> $env:GITHUB_ENV
+          }
+
+      # The PDF tests need a TrueType font, which Windows has.
+      - name: Install a font
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+
+      - name: Build
+        run: dotnet build -c Release
+
+      # The tests that need database, SFTP or mail servers skip themselves here. eng/test-servers.ps1 runs them.
+      - name: Test
+        run: dotnet test -c Release --no-build
+
+      - name: Look for packages with known vulnerabilities
+        shell: pwsh
+        run: |
+          $report = dotnet list package --vulnerable --include-transitive | Out-String
+          Write-Host $report
+          if ($LASTEXITCODE -ne 0 -or $report -match 'has the following vulnerable packages') { exit 1 }
+
+      - name: Pack
+        if: matrix.os == 'ubuntu-latest'
+        run: dotnet pack -c Release --no-build -o artifacts
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: packages
+          path: artifacts/

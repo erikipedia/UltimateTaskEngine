@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>UltimateTaskEngine.Hosting</RootNamespace>
+    <PackageId>UltimateTaskEngine.Hosting</PackageId>
+    <Description>Runs UltimateTaskEngine pipelines as jobs in a .NET host or Windows service: on a schedule, when files arrive or when the application asks, with queued runs, run history in SQLite, a job to run on failures, and a read-only status API. Also runs agents.</Description>
+    <PackageTags>task-engine;pipeline;scheduler;cron;jobs;windows-service;dotnet</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Part of .NET: the web server for the status API, and the host it runs in. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Cron schedules, with time zones and daylight saving time (MIT license). -->
+    <PackageReference Include="Cronos" Version="0.13.0" />
+    <!-- Run history in a local file (MIT license). -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UltimateTaskEngine\UltimateTaskEngine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UltimateTaskEngine.Hosting.Tests" />
+  </ItemGroup>
+
+</Project>

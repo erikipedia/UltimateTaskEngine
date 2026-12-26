@@ -1,0 +1,18 @@
+{
+  "name": "csv-to-pdf",
+  "steps": [
+    { "id": "read", "task": "file.read-text", "input": { "fields": {
+        "path": { "from": "$input.filePath" } } } },
+    { "id": "table", "task": "table.from-csv", "input": { "fields": {
+        "text": { "from": "read" } } } },
+    { "id": "report", "task": "pdf.create", "input": { "fields": {
+        "fileName": { "value": "latest-report.pdf" },
+        "title": { "value": "Latest file" },
+        "table": { "from": "table" } } } },
+    { "id": "write", "task": "file.write", "input": { "fields": {
+        "path": { "value": "data/reports/" },
+        "file": { "from": "report" },
+        "ifExists": { "value": "replace" } } } }
+  ],
+  "output": "write"
+}

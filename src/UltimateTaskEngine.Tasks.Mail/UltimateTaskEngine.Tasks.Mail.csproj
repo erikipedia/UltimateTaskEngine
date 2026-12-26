@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>UltimateTaskEngine.Tasks</RootNamespace>
+    <PackageId>UltimateTaskEngine.Tasks.Mail</PackageId>
+    <Description>Mailbox tasks for UltimateTaskEngine: find, read and file email over IMAP, and send it with MailKit.</Description>
+    <PackageTags>task-engine;pipeline;email;imap;dotnet</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- MailKit (MIT license), the common .NET library for IMAP and SMTP. In a package of its own, so that nobody else has to download it. -->
+    <PackageReference Include="MailKit" Version="5.1.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UltimateTaskEngine.Tasks\UltimateTaskEngine.Tasks.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UltimateTaskEngine.ServerTests" />
+    <InternalsVisibleTo Include="UltimateTaskEngine.Tests" />
+  </ItemGroup>
+
+</Project>

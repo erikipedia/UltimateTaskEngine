@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>UltimateTaskEngine.Tasks</RootNamespace>
+    <PackageId>UltimateTaskEngine.Tasks.Sftp</PackageId>
+    <Description>SFTP tasks for UltimateTaskEngine: list, read, write, move and delete files on SFTP servers.</Description>
+    <PackageTags>task-engine;pipeline;sftp;dotnet</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SSH.NET (MIT license), the common .NET library for SSH and SFTP. In a package of its own, so that nobody else has to download it. -->
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UltimateTaskEngine.Tasks\UltimateTaskEngine.Tasks.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UltimateTaskEngine.ServerTests" />
+    <InternalsVisibleTo Include="UltimateTaskEngine.Tests" />
+  </ItemGroup>
+
+</Project>

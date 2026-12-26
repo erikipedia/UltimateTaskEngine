@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/UltimateTaskEngine.Samples.Accounting/UltimateTaskEngine.Samples.Accounting.csproj" />
+    <Project Path="samples/UltimateTaskEngine.Samples.AccountingDemo/UltimateTaskEngine.Samples.AccountingDemo.csproj" />
+    <Project Path="samples/UltimateTaskEngine.Samples.Agent/UltimateTaskEngine.Samples.Agent.csproj" />
+    <Project Path="samples/UltimateTaskEngine.Samples.Service/UltimateTaskEngine.Samples.Service.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/UltimateTaskEngine.Hosting/UltimateTaskEngine.Hosting.csproj" />
+    <Project Path="src/UltimateTaskEngine.Tasks.Mail/UltimateTaskEngine.Tasks.Mail.csproj" />
+    <Project Path="src/UltimateTaskEngine.Tasks.MongoDb/UltimateTaskEngine.Tasks.MongoDb.csproj" />
+    <Project Path="src/UltimateTaskEngine.Tasks.Pdf/UltimateTaskEngine.Tasks.Pdf.csproj" />
+    <Project Path="src/UltimateTaskEngine.Tasks.Sftp/UltimateTaskEngine.Tasks.Sftp.csproj" />
+    <Project Path="src/UltimateTaskEngine.Tasks/UltimateTaskEngine.Tasks.csproj" />
+    <Project Path="src/UltimateTaskEngine/UltimateTaskEngine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UltimateTaskEngine.Hosting.Tests/UltimateTaskEngine.Hosting.Tests.csproj" />
+    <Project Path="tests/UltimateTaskEngine.Samples.Tests/UltimateTaskEngine.Samples.Tests.csproj" />
+    <Project Path="tests/UltimateTaskEngine.ServerTests/UltimateTaskEngine.ServerTests.csproj" />
+    <Project Path="tests/UltimateTaskEngine.Tests/UltimateTaskEngine.Tests.csproj" />
+    <Project Path="tests/UltimateTaskEngine.TestWorker/UltimateTaskEngine.TestWorker.csproj" />
+  </Folder>
+</Solution>

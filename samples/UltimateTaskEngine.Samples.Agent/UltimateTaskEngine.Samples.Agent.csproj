@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Lets the same program run as a Windows service (MIT license). It does nothing elsewhere. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UltimateTaskEngine.Hosting\UltimateTaskEngine.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\UltimateTaskEngine.Tasks\UltimateTaskEngine.Tasks.csproj" />
+    <ProjectReference Include="..\..\src\UltimateTaskEngine.Tasks.Pdf\UltimateTaskEngine.Tasks.Pdf.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

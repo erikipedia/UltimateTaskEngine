@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Only for the tests: a program whose tasks crash, hang and otherwise misbehave in a process of their own. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UltimateTaskEngine\UltimateTaskEngine.csproj" />
+    <ProjectReference Include="..\..\src\UltimateTaskEngine.Tasks\UltimateTaskEngine.Tasks.csproj" />
+  </ItemGroup>
+
+</Project>

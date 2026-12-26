@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- An example of a connector to a system of your own. The accounting service is made up. It's never published. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- In an application of your own, these are the NuGet packages with the same names. -->
+    <ProjectReference Include="..\..\src\UltimateTaskEngine\UltimateTaskEngine.csproj" />
+    <ProjectReference Include="..\..\src\UltimateTaskEngine.Tasks\UltimateTaskEngine.Tasks.csproj" />
+  </ItemGroup>
+
+</Project>
