@@ -345,7 +345,7 @@ public class ChildProcessTests
     public async Task Application_can_be_its_own_worker(bool throughDotnet)
     {
         var start = throughDotnet
-            ? new ProcessStartInfo("dotnet", [Path.ChangeExtension(TestWorkerPath, ".dll"), "child.who-am-i"])
+            ? new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "UltimateTaskEngine.TestWorker.dll"), "child.who-am-i"])
             : new ProcessStartInfo(TestWorkerPath, ["child.who-am-i"]);
         using var application = StartApplication(start);
 

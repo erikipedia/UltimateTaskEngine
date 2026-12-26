@@ -123,7 +123,7 @@ public sealed class AgentTests : IAsyncLifetime
     [Fact]
     public async Task Agents_report_their_computer_and_how_busy_it_is()
     {
-        var server = Server();
+        var server = Server(heartbeat: TimeSpan.FromSeconds(1));
         Agent(server, "a", machine: new FakeMachine(speed: 123, cpuBusy: 0.25, freeMemory: 2L << 30));
         await AgentsAsync(server, 1);
         await EngineFixture.UntilAsync(() => server.Engine.Agents.Single().Load is not null);
@@ -173,7 +173,7 @@ public sealed class AgentTests : IAsyncLifetime
     [Fact]
     public async Task An_agent_with_busy_processors_loses_to_an_idle_one()
     {
-        var server = Server();
+        var server = Server(heartbeat: TimeSpan.FromSeconds(1));
         // More free slots would win it the run if how busy it is didn't count.
         Agent(server, "busy", slots: 2, machine: new FakeMachine(cpuBusy: 0.9));
         Agent(server, "idle", machine: new FakeMachine(cpuBusy: 0.05));
@@ -186,7 +186,7 @@ public sealed class AgentTests : IAsyncLifetime
     [Fact]
     public async Task An_agent_short_of_memory_loses_even_to_a_slower_one()
     {
-        var server = Server();
+        var server = Server(heartbeat: TimeSpan.FromSeconds(1));
         Agent(server, "cramped", machine: new FakeMachine(speed: 100, freeMemory: 100L << 20));
         Agent(server, "roomy", machine: new FakeMachine(speed: 10));
         await AgentsAsync(server, 2);
@@ -199,7 +199,9 @@ public sealed class AgentTests : IAsyncLifetime
     public async Task Learned_run_times_win_over_speed_scores()
     {
         var server = Server();
-        Agent(server, "sluggish", machine: new FakeMachine(speed: 100), workTakes: TimeSpan.FromSeconds(1.5));
+
+        // Far apart, because times within half a second count as equal and a busy computer can stall for longer than that.
+        Agent(server, "sluggish", machine: new FakeMachine(speed: 100), workTakes: TimeSpan.FromSeconds(4));
         Agent(server, "quick", machine: new FakeMachine(speed: 10), workTakes: TimeSpan.FromMilliseconds(20));
         await AgentsAsync(server, 2);
 
@@ -215,7 +217,7 @@ public sealed class AgentTests : IAsyncLifetime
         }
 
         var learned = server.Engine.Agents.Single(a => a.AgentId == "sluggish").TypicalDurations["agent.work"];
-        Assert.InRange(learned, TimeSpan.FromSeconds(1.4), TimeSpan.FromSeconds(3));
+        Assert.InRange(learned, TimeSpan.FromSeconds(3.9), TimeSpan.FromSeconds(10));
         Assert.Contains(server.Log.Entries, e => e.Message.Contains("goes to agent quick", StringComparison.Ordinal)
             && e.Message.Contains("expected to take", StringComparison.Ordinal));
     }
@@ -259,7 +261,7 @@ public sealed class AgentTests : IAsyncLifetime
     [Fact]
     public async Task An_agent_that_goes_silent_is_counted_as_lost()
     {
-        var server = Server();
+        var server = Server(heartbeat: TimeSpan.FromMilliseconds(200));
         using var relay = new Relay(server.Engine.AgentServerPort!.Value);
         var silent = Agent(server, "silent", port: relay.Port);
         await AgentsAsync(server, 1);
@@ -481,7 +483,8 @@ public sealed class AgentTests : IAsyncLifetime
         var agent = Agent(server, "a", slots: 2, tasks: InProcesses);
         await AgentsAsync(server, 1);
         var other = server.Engine.Submit("child.polite", None.Value);
-        await EngineFixture.UntilAsync(() => other.Run.State == TaskRunState.Running);
+        await EngineFixture.UntilAsync(() => other.Run.State == TaskRunState.Running || other.Completion.IsCompleted);
+        Assert.Equal(TaskRunState.Running, other.Run.State);
 
         var lost = await server.RunAsync("child.exit", 99);
         var first = (await server.RunAsync("child.who-am-i", None.Value)).GetOutput<Identity>();
@@ -602,15 +605,21 @@ public sealed class AgentTests : IAsyncLifetime
         return started.IndexOf(first);
     }
 
-    private EngineFixture Server(Action<TaskEngineBuilder>? configure = null)
+    /// <param name="configure">What else the engine needs.</param>
+    /// <param name="heartbeat">
+    /// An agent gives up on the server after 3 of these without a sign of life, and the server on an agent after 5. A busy
+    /// computer can stall for a second, for example while a process starts, so only tests about silence make it short.
+    /// </param>
+    private EngineFixture Server(Action<TaskEngineBuilder>? configure = null, TimeSpan? heartbeat = null)
     {
+        var interval = heartbeat ?? TimeSpan.FromSeconds(2);
         var options = new AgentServerOptions
         {
             Address = IPAddress.Loopback,
             Port = 0,
             Certificate = Certificate,
-            HeartbeatInterval = TimeSpan.FromMilliseconds(200),
-            LostAfter = TimeSpan.FromSeconds(1),
+            HeartbeatInterval = interval,
+            LostAfter = interval * 5,
         };
         foreach (var id in new[] { "a", "b", "doomed", "spare", "silent", "leaving", "staying", "draining", "fresh", "late", "plain", "near-db", "other", "bad", "good", "fast", "slow", "busy", "idle", "cramped", "roomy", "sluggish", "quick" })
         {
@@ -622,6 +631,9 @@ public sealed class AgentTests : IAsyncLifetime
         var server = new EngineFixture(engine =>
         {
             engine.Options.AgentServer = options;
+
+            // The default is the number of processors, which can be too few for several agents at once.
+            engine.Options.MaxConcurrentTasks = 4;
             engine.Options.CancellationGracePeriod = TimeSpan.FromSeconds(5);
             engine.ConfigureTask("toy.started-at", OnAgents);
             engine.AddTask<WhoTask>(OnAgents).AddTask<HoldTask>(OnAgents).AddTask<PickyAgentTask>(OnAgents).AddTask<WorkTask>(OnAgents).AddTask<FailTask>(policy =>
