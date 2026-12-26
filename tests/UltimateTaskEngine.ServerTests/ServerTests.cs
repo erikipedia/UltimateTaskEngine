@@ -207,6 +207,23 @@ public sealed class ServerTests(ITestOutputHelper output) : IAsyncLifetime
         Assert.Equal(new DateTime(2026, 1, 2, 3, 4, 5), Assert.Single(table.Rows)[0]);
     }
 
+    // In SQLite, brackets are quotes and a list in them is left alone. Here they're part of the SQL.
+    [Theory]
+    [On(nameof(Server.Postgres))]
+    public async Task Postgres_arrays_take_a_list(Server server)
+    {
+        Column[] columns = [new("id", ColumnType.Integer)];
+        await StartAsync(server, columns);
+        await WriteAsync(new Table(columns, [[1], [2], [3]]));
+
+        var table = await Run<Table>("database.query", new DatabaseQueryInput(
+            "db",
+            $"SELECT {Name("id")} FROM {Name(_table)} WHERE {Name("id")} = ANY(ARRAY[@ids]) ORDER BY {Name("id")}",
+            new Dictionary<string, object?> { ["ids"] = new[] { 1, 3 } }));
+
+        Assert.Equal([1L, 3L], table.Rows.Select(r => Convert.ToInt64(r[0])));
+    }
+
     private static string[] Sorted(Table table) =>
         [.. table.Rows.Select(r => string.Join('|', r.Select(c => c is null ? "NULL" : $"{c.GetType().Name} {Format(c)}"))).Order(StringComparer.Ordinal)];
 

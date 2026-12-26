@@ -2,6 +2,10 @@
 
 A task engine and data-pipeline library for .NET 10. It runs inside your own application, needs no server or account, and isn't tied to any vendor.
 
+> **Preview.** Names and settings can still change. Keep all packages on the same version.
+>
+> Runs are kept in memory, so work that's going is lost if the application crashes. Read [what survives and what can run twice](https://github.com/erikipedia/UltimateTaskEngine/blob/main/guide/reliability.md) before you rely on it.
+
 | Package | What's in it |
 |---|---|
 | `UltimateTaskEngine` | The engine: tasks, pipelines, worker processes and agents |
@@ -32,4 +36,4 @@ var result = await engine.Submit("text.word-count", "one two three").Completion;
 Console.WriteLine(result.GetOutput<int>()); // 3
 ```
 
-Pipelines, jobs, agents and all ready-made tasks are described in the guide of the source repository. It also says what survives a crash and what can run twice, so read that before you rely on it.
+The [source repository](https://github.com/erikipedia/UltimateTaskEngine) has a [quick start](https://github.com/erikipedia/UltimateTaskEngine#quick-start) that reads a CSV file into a database, and a [guide](https://github.com/erikipedia/UltimateTaskEngine#guide) to pipelines, jobs, agents and all ready-made tasks.

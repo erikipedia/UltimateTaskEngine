@@ -13,6 +13,18 @@
     <UteDenylist Condition="'$(UteDenylist)' == ''">$([System.IO.Path]::Combine($([System.Environment]::GetFolderPath(SpecialFolder.UserProfile)), '.config', 'ultimatetaskengine', 'denylist.txt'))</UteDenylist>
   </PropertyGroup>
 
+  <!--
+    The packages use each other's internal members, so they only work together in the same version. Without this, a package
+    would accept any later version of the others, and updating only one of them could fail while running.
+  -->
+  <Target Name="UteExactVersions" AfterTargets="_GetProjectReferenceVersions" BeforeTargets="GenerateNuspec">
+    <ItemGroup>
+      <_UteProjectReference Include="@(_ProjectReferencesWithVersions)" />
+      <_ProjectReferencesWithVersions Remove="@(_ProjectReferencesWithVersions)" />
+      <_ProjectReferencesWithVersions Include="@(_UteProjectReference)" ProjectVersion="[%(_UteProjectReference.ProjectVersion)]" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="UteDenylistCheck" BeforeTargets="CoreCompile" Condition="'$(UteSkipDenylist)' != 'true' and '$(MSBuildProjectName)' == 'UltimateTaskEngine'">
     <Message Importance="high" Text="Denylist check skipped: no list at $(UteDenylist)." Condition="!Exists('$(UteDenylist)')" />
     <Exec Condition="Exists('$(UteDenylist)')"
