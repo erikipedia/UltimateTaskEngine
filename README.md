@@ -178,6 +178,17 @@ The [samples](samples) folder has programs to start from:
 - `UltimateTaskEngine.Samples.AccountingDemo`: tasks for a system of your own
 - `UltimateTaskEngine.Samples.Agent`: an agent for another computer
 
+## Why "Ultimate"?
+
+Over the last 20 years I've built four integration engines, and each was good at something the others weren't:
+
+1. A set of static classes that read from different databases and joined the tables in memory.
+2. An engine with thorough monitoring and reporting, which did one thing at a time on one computer.
+3. An engine that still did only one kind of work, but could spread it over several processes or hand it to other computers.
+4. An engine with pipelines that users could build themselves by chaining small, separate tasks, but without the strengths of the first three.
+
+This one is written from scratch to bring their best ideas together. "Ultimate" also means "last", and I'd like this to be the last one I have to write.
+
 ## Build
 
 Requires the .NET 10 SDK (see `global.json`).
