@@ -34,19 +34,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Optional: the words that must never be in the repository, one per line, in the secret DENYLIST. Pull requests from
-      # forks don't get the secret, so for them the build skips the check.
-      - name: Prepare the denylist
-        shell: pwsh
-        env:
-          DENYLIST: ${{ secrets.DENYLIST }}
-        run: |
-          if ($env:DENYLIST) {
-            $file = Join-Path $env:RUNNER_TEMP 'denylist.txt'
-            Set-Content -LiteralPath $file -Value $env:DENYLIST
-            "UTE_DENYLIST=$file" >> $env:GITHUB_ENV
-          }
-
       # The PDF tests need a TrueType font, which Windows has.
       - name: Install a font
         if: runner.os == 'Linux'

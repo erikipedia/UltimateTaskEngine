@@ -189,8 +189,6 @@ dotnet test
 
 The tests use only your own computer. Those for database, MongoDB, SFTP and mail servers are skipped unless there are servers to test against; `eng/test-servers.ps1` starts them in Docker.
 
-If you keep a list of words that must never be in the repository, the build checks for them (`eng/check-denylist.ps1`). See the comments in `Directory.Build.targets`.
-
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

@@ -21,4 +21,3 @@ Thumbs.db
 .env
 *.local.json
 appsettings.*.local.json
-denylist.txt
