@@ -88,7 +88,9 @@ public sealed class HostingTests : HostingTestBase
 
         // The second run failed, so the third is told about the first.
         Assert.Equal([Start.AddMinutes(5).UtcDateTime, Start.AddMinutes(5).UtcDateTime, Start.AddMinutes(15).UtcDateTime], runs.Skip(1).Select(r => r.LastSuccessAt));
-        await Eventually(async () => (await History(host).GetRunsAsync("every5", 10, default)).Count == 4);
+
+        // The last run may still be going, although its task has been counted.
+        await Eventually(async () => (await History(host).GetRunsAsync("every5", 10, default)).Count(r => r.State is "Succeeded" or "Failed") == 4);
         var history = await History(host).GetRunsAsync("every5", 10, default);
         Assert.Equal(["Succeeded", "Succeeded", "Failed", "Succeeded"], history.Select(r => r.State));
         Assert.All(history, r => Assert.Equal("schedule", r.Trigger));
@@ -155,8 +157,8 @@ public sealed class HostingTests : HostingTestBase
         await AdvanceUntil(() => Log.Runs.Count == 1, TimeSpan.FromSeconds(1));
         Assert.Equal(("files", "file", a), (Log.Runs.Single().Job, Log.Runs.Single().Trigger, Log.Runs.Single().FilePath));
 
-        // First seen at 1 s, so not taken before it has been quiet for 3 s.
-        Assert.True(Log.Runs.Single().StartedAt >= Start.AddSeconds(4).UtcDateTime, $"Taken at {Log.Runs.Single().StartedAt:HH:mm:ss}.");
+        // First seen at 0 s or 1 s, depending on whether it was there before the first look. Either way, it's quiet for 3 s first.
+        Assert.True(Log.Runs.Single().StartedAt >= Start.AddSeconds(3).UtcDateTime, $"Taken at {Log.Runs.Single().StartedAt:HH:mm:ss}.");
         await Eventually(() => Task.FromResult(File.Exists(Path.Combine(done, "a.csv"))));
 
         // Locked while being written: left alone until it's free.

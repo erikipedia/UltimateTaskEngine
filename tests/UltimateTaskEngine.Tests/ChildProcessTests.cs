@@ -295,6 +295,9 @@ public class ChildProcessTests
             });
         });
 
+        // Its process is ready first, so that the time limit can't pass while it's still starting. That may be tried again.
+        await fixture.RunAsync("child.echo", null);
+
         var handle = fixture.Engine.Submit("child.blocker", None.Value);
         var result = await handle.Completion.WaitAsync(EngineFixture.Limit);
 
