@@ -343,6 +343,8 @@ internal static class Outbox
     private static List<string> Split(IEnumerable<string>? values, Func<string, string> check) =>
     [
         .. (values ?? [])
+            // It can come from JSON, so it can be null.
+            // ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
             .SelectMany(v => (v ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Select(check)
             .Distinct(StringComparer.OrdinalIgnoreCase),

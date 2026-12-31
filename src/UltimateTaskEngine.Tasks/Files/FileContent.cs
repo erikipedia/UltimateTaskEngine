@@ -31,6 +31,8 @@ internal static class FileNames
         ".csv" => "text/csv",
         ".txt" => "text/plain",
         ".json" => "application/json",
+        ".geojson" => "application/geo+json",
+        ".kml" => "application/vnd.google-earth.kml+xml",
         ".html" or ".htm" => "text/html",
         ".xml" => "application/xml",
         ".pdf" => "application/pdf",

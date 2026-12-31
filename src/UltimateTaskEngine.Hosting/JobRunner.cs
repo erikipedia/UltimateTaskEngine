@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 
 namespace UltimateTaskEngine.Hosting;
@@ -18,16 +19,33 @@ internal sealed record JobStart(string Trigger)
 
     public JobFailure? Failure { get; init; }
 
-    /// <summary>For a run that waits in line, the id it was promised.</summary>
-    public Guid? RunId { get; init; }
+    /// <summary>For a run that waits in line, how the history keeps it, with the id it was promised.</summary>
+    public QueuedRun? Queued { get; init; }
 
-    public DateTime QueuedAt { get; init; }
+    /// <summary>Completes once <see cref="Queued"/> is stored, and fails if it can't be.</summary>
+    public Task Stored { get; init; } = Task.CompletedTask;
 }
+
+/// <summary>What a run in line needs besides its job, as it's written in the history.</summary>
+internal sealed record QueuedDetails(Dictionary<string, QueuedValue> Data, JobFailure? Failure);
+
+/// <summary>
+/// A value as JSON. A simple one has its type with it, so that a date stays a date for a step that takes anything.
+/// </summary>
+internal sealed record QueuedValue(
+    JsonElement Value, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Type = null);
 
 /// <summary>A job's own values, and the check that a run's data fits its pipeline.</summary>
 internal sealed class JobData
 {
     private const string Member = nameof(JobRun.Data);
+
+    // By name, because a type's full name in a file could make the application load anything.
+    private static readonly Dictionary<string, Type> SimpleTypes = new[]
+    {
+        typeof(string), typeof(bool), typeof(int), typeof(long), typeof(decimal), typeof(double), typeof(DateTime),
+        typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan), typeof(Guid),
+    }.ToDictionary(t => t.Name);
 
     private readonly JobDefinition _job;
     private readonly Pipeline _pipeline;
@@ -75,6 +93,63 @@ internal sealed class JobData
         return all.AsReadOnly();
     }
 
+    /// <summary>Writes what a run in line has to keep: the values it was given, not the job's own.</summary>
+    /// <exception cref="ArgumentException">A value can't be written as JSON.</exception>
+    public static string Write(IReadOnlyDictionary<string, object?> given, JobFailure? failure)
+    {
+        var values = new Dictionary<string, QueuedValue>();
+        foreach (var (name, value) in given)
+        {
+            try
+            {
+                values[name] = value is not null && SimpleTypes.ContainsValue(value.GetType())
+                    ? new QueuedValue(JsonSerializer.SerializeToElement(value), value.GetType().Name)
+                    : new QueuedValue(JsonSerializer.SerializeToElement(value));
+            }
+            catch (Exception exception) when (exception is NotSupportedException or JsonException or ArgumentException or InvalidOperationException)
+            {
+                throw NotKept(name, exception);
+            }
+        }
+
+        return JsonSerializer.Serialize(new QueuedDetails(values, failure));
+    }
+
+    /// <summary>Reads that again, and adds the job's own values.</summary>
+    /// <exception cref="ArgumentException">The values don't fit the pipeline.</exception>
+    public (IReadOnlyDictionary<string, object?> Data, JobFailure? Failure) Read(string details)
+    {
+        QueuedDetails read;
+        try
+        {
+            read = JsonSerializer.Deserialize<QueuedDetails>(details) ?? throw new JsonException("It's empty.");
+        }
+        catch (JsonException exception)
+        {
+            throw new ArgumentException($"What the history keeps about the waiting run can't be read. {exception.Message}", nameof(details), exception);
+        }
+
+        var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, value) in read.Data)
+        {
+            try
+            {
+                values[name] = value switch
+                {
+                    { Value.ValueKind: JsonValueKind.Null } => null,
+                    { Type: { } type } => value.Value.Deserialize(SimpleTypes[type]),
+                    _ => _pipeline.ReadInputJson(value.Value, Member, name),
+                };
+            }
+            catch (Exception exception) when (exception is ArgumentException or JsonException or KeyNotFoundException)
+            {
+                throw NotKept(name, exception);
+            }
+        }
+
+        return (With(values), read.Failure);
+    }
+
     /// <summary>
     /// A text that's the same for runs with the same data, to keep the last success of each apart. Null if the
     /// pipeline doesn't use the last success, or if the data can't be compared; then the pipeline gets none.
@@ -96,6 +171,9 @@ internal sealed class JobData
             return null;
         }
     }
+
+    private static ArgumentException NotKept(string name, Exception exception) => new(
+        $"Data '{name}' can't be kept while the run waits, because it can't be written as JSON and read again. {exception.Message}", exception);
 
     private void CheckNames(IEnumerable<string> names)
     {
@@ -173,12 +251,17 @@ internal sealed partial class JobRunner(
         }
     }
 
-    /// <summary>Puts a run in line, and returns the id it will have.</summary>
+    /// <summary>Puts a run in line, and returns the id it will have once a crash can't lose it any more.</summary>
+    /// <exception cref="ArgumentException">The data doesn't fit, or can't be kept.</exception>
     /// <exception cref="InvalidOperationException">The line is full, or the application is stopping.</exception>
-    public Guid Enqueue(JobStart start)
+    public async Task<Guid> EnqueueAsync(string trigger, IReadOnlyDictionary<string, object?> given, JobFailure? failure = null)
     {
+        // Read back at once, so that the run gets the same whether or not there's a restart before it.
+        var details = JobData.Write(given, failure);
+        var (values, _) = data.Read(details);
         var now = time.GetUtcNow();
-        var id = Guid.CreateVersion7(now);
+        var run = new QueuedRun(Guid.CreateVersion7(now), job.Name, trigger, now.UtcDateTime, details);
+        Task stored;
         lock (_gate)
         {
             if (_closed)
@@ -191,18 +274,38 @@ internal sealed partial class JobRunner(
                 throw new JobQueueFullException(job.Name, job.QueueLimit);
             }
 
-            _waiting.Enqueue(start with { RunId = id, QueuedAt = now.UtcDateTime });
-            if (!_emptying)
-            {
-                _emptying = true;
-                QueueEnded = Task.Run(EmptyQueueAsync);
-            }
+            // Here, so that the order in the history is the same.
+            stored = history.AddQueuedAsync(run);
+            _waiting.Enqueue(new JobStart(trigger) { Data = values, Failure = failure, Queued = run, Stored = stored });
+            StartEmptying();
         }
 
-        return id;
+        await stored;
+        return run.Id;
     }
 
-    /// <summary>Takes no more runs in line. What's waiting is dropped once the host's stopping token is cancelled.</summary>
+    /// <summary>Puts runs back in line that the history kept. They start with <see cref="StartQueue"/>.</summary>
+    public void Restore(IEnumerable<QueuedRun> runs)
+    {
+        lock (_gate)
+        {
+            foreach (var run in runs)
+            {
+                // Its data is read when it starts, so that a run that no longer fits fails like any other.
+                _waiting.Enqueue(new JobStart(run.Trigger) { Queued = run });
+            }
+        }
+    }
+
+    public void StartQueue()
+    {
+        lock (_gate)
+        {
+            StartEmptying();
+        }
+    }
+
+    /// <summary>Takes no more runs in line. What's waiting stays in the history once the host's stopping token is cancelled.</summary>
     public void Close()
     {
         lock (_gate)
@@ -216,18 +319,27 @@ internal sealed partial class JobRunner(
     {
         lock (_gate)
         {
-            return _waiting.FirstOrDefault(w => w.RunId == id) is { } start
-                ? new RunRecord(id, null, null, pipeline.Name, job.Name, start.Trigger, "Waiting", start.QueuedAt, null, null, 0, null)
-                : null;
+            return _waiting.FirstOrDefault(w => w.Queued!.Id == id) is { } start ? NotStarted(start.Queued!, "Waiting") : null;
         }
     }
 
     /// <summary>Tells the failure job about a scheduled run that didn't happen, if it wants to know.</summary>
-    public void ReportNotRun(string reason, DateTime dueAt, string error)
+    public Task ReportNotRunAsync(string reason, DateTime dueAt, string error) =>
+        job.AlsoIfSkipped ? ReportAsync(new JobFailure(job.Name, reason, dueAt, error)) : Task.CompletedTask;
+
+    /// <summary>A run that hasn't started, as the history would show it.</summary>
+    public static RunRecord NotStarted(QueuedRun run, string pipeline, string state) =>
+        new(run.Id, null, null, pipeline, run.Job, run.Trigger, state, run.QueuedAt, null, null, 0, null);
+
+    private RunRecord NotStarted(QueuedRun run, string state) => NotStarted(run, pipeline.Name, state);
+
+    /// <summary>The caller holds the gate.</summary>
+    private void StartEmptying()
     {
-        if (job.AlsoIfSkipped)
+        if (!_emptying && _waiting.Count > 0)
         {
-            Report(new JobFailure(job.Name, reason, dueAt, error));
+            _emptying = true;
+            QueueEnded = Task.Run(EmptyQueueAsync);
         }
     }
 
@@ -239,9 +351,9 @@ internal sealed partial class JobRunner(
             JobStart? next;
             lock (_gate)
             {
-                if (stopping.IsCancellationRequested && _waiting.Count > 0)
+                if (IsStopping && _waiting.Count > 0)
                 {
-                    LogDropped(job.Name, _waiting.Count, string.Join(", ", _waiting.Select(w => w.RunId)));
+                    LogKept(job.Name, _waiting.Count, string.Join(", ", _waiting.Select(w => w.Queued!.Id)));
                     _waiting.Clear();
                 }
 
@@ -250,6 +362,18 @@ internal sealed partial class JobRunner(
                     _emptying = false;
                     return;
                 }
+            }
+
+            var run = next.Queued!;
+            try
+            {
+                await next.Stored;
+            }
+            catch (Exception)
+            {
+                // Whoever queued it is told. It has no id that anyone knows, so it never was in line.
+                Leave();
+                continue;
             }
 
             try
@@ -262,23 +386,27 @@ internal sealed partial class JobRunner(
             }
 
             // It stays in line until the engine has it, so that it can always be found.
-            var inLine = true;
             try
             {
-                await RunOneAsync(next, Leave, stopping);
+                var (_, result) = await RunOneAsync(next, Leave, stopping);
+                await EndQueuedAsync(run, isRepeated: IsRepeated(next, result));
             }
-            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            catch (OperationCanceledException) when (IsStopping)
             {
-                // Not started, so it's dropped with the others.
+                // Not started, so it stays in line with the others.
+                await KeepAsync(() => history.ReplaceQueuedAsync(run.Id, run), run.Id);
                 continue;
             }
             catch (Exception exception)
             {
                 // The runs behind it may still work. Whoever has this one's id can still find out what became of it.
-                LogNotStarted(exception, job.Name, next.RunId!.Value);
-                history.RecordNotStarted(new RunRecord(
-                    next.RunId.Value, null, null, pipeline.Name, job.Name, next.Trigger, nameof(TaskRunState.Failed),
-                    next.QueuedAt, null, time.GetUtcNow().UtcDateTime, 0, SqliteRunHistory.Describe(exception)));
+                LogNotStarted(exception, job.Name, run.Id);
+                history.RecordNotStarted(NotStarted(run, nameof(TaskRunState.Failed)) with
+                {
+                    EndedAt = time.GetUtcNow().UtcDateTime,
+                    Error = SqliteRunHistory.Describe(exception),
+                });
+                await EndQueuedAsync(run, isRepeated: false);
             }
             finally
             {
@@ -291,13 +419,48 @@ internal sealed partial class JobRunner(
             {
                 lock (_gate)
                 {
-                    if (inLine)
+                    if (_waiting.TryPeek(out var first) && ReferenceEquals(first, next))
                     {
                         _waiting.Dequeue();
-                        inLine = false;
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>Whether no run can start any more, because the application is stopping or a task stopped the engine.</summary>
+    private bool IsStopping => stopping.IsCancellationRequested || engine.IsStopping;
+
+    /// <summary>Whether a run was cut off and goes again after the next start. Only the engine cancels a job's run, when it stops.</summary>
+    private bool IsRepeated(JobStart start, TaskRunResult result) =>
+        start.Queued is not null && job.MaxStarts > 0 && result.State == TaskRunState.Cancelled;
+
+    /// <summary>Takes a run that ended out of the history's line, or puts one that was cut off back in as a new run.</summary>
+    private async Task EndQueuedAsync(QueuedRun run, bool isRepeated)
+    {
+        if (isRepeated)
+        {
+            // The run it was has ended, so its id can't be used again. This start isn't counted, because nothing crashed.
+            var again = run with { Id = Guid.CreateVersion7(time.GetUtcNow()) };
+            await KeepAsync(() => history.ReplaceQueuedAsync(run.Id, again), run.Id);
+            LogRepeated(job.Name, run.Id, again.Id);
+        }
+        else
+        {
+            await KeepAsync(() => history.RemoveQueuedAsync(run.Id), run.Id);
+        }
+    }
+
+    /// <summary>Changes the history's line. If that fails, the runs behind this one still go.</summary>
+    private async Task KeepAsync(Func<Task> change, Guid runId)
+    {
+        try
+        {
+            await change();
+        }
+        catch (Exception exception)
+        {
+            LogNotKept(exception, job.Name, runId);
         }
     }
 
@@ -306,11 +469,19 @@ internal sealed partial class JobRunner(
         JobStart start, Action? onSubmitted, CancellationToken cancellationToken)
     {
         var startedAt = time.GetUtcNow().UtcDateTime;
-        var values = start.Data ?? data.Own;
-        var key = data.Key(values);
+        string? key;
         PipelineRunHandle handle;
         try
         {
+            if (start is { Queued: { } kept, Data: null })
+            {
+                // It waited since before the application started.
+                var (read, failure) = data.Read(kept.Details);
+                start = start with { Data = read, Failure = failure };
+            }
+
+            var values = start.Data ?? data.Own;
+            key = data.Key(values);
             var lastSuccessAt = key is null ? null : await history.GetLastSuccessAsync(job.Name, key, cancellationToken);
             var input = new JobRun(job.Name, start.Trigger, startedAt, lastSuccessAt, start.FilePath)
             {
@@ -319,16 +490,22 @@ internal sealed partial class JobRunner(
             };
             cancellationToken.ThrowIfCancellationRequested();
             await history.RecordJobRunAsync(job.Name, startedAt, succeeded: false, dataKey: null);
-            handle = engine.Submit(pipeline, pipeline.UsesInput ? input : null, start.RunId);
+            if (start.Queued is { } queued)
+            {
+                // Before the start, so that a crash from here on can't make it run twice unasked.
+                await history.ReplaceQueuedAsync(queued.Id, queued with { IsStarted = true, Starts = queued.Starts + 1 });
+            }
+
+            handle = engine.Submit(pipeline, pipeline.UsesInput ? input : null, start.Queued?.Id);
         }
-        catch (InvalidOperationException exception) when (cancellationToken.IsCancellationRequested)
+        catch (InvalidOperationException exception) when (cancellationToken.IsCancellationRequested || engine.IsStopping)
         {
             // The engine began to stop a moment ago.
             throw new OperationCanceledException(exception.Message, exception, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            ReportFailure(start, null, exception);
+            await ReportFailureAsync(start, null, exception);
             throw;
         }
 
@@ -346,18 +523,21 @@ internal sealed partial class JobRunner(
         else
         {
             LogFailed(result.Error, job.Name, handle.Run.Id, result.State);
-            ReportFailure(start, handle.Run.Id, result.Error ?? new InvalidOperationException($"The run ended as {result.State}."));
+            if (!IsRepeated(start, result))
+            {
+                await ReportFailureAsync(start, handle.Run.Id, result.Error ?? new InvalidOperationException($"The run ended as {result.State}."));
+            }
         }
 
         return (handle.Run.Id, result);
     }
 
-    private void ReportFailure(JobStart start, Guid? runId, Exception error)
+    private async Task ReportFailureAsync(JobStart start, Guid? runId, Exception error)
     {
         // Two jobs that tell each other about failures would otherwise never stop.
         if (start.Trigger != JobStart.Failed)
         {
-            Report(new JobFailure(
+            await ReportAsync(new JobFailure(
                 job.Name,
                 "failed",
                 time.GetUtcNow().UtcDateTime,
@@ -368,20 +548,31 @@ internal sealed partial class JobRunner(
         }
     }
 
-    private void Report(JobFailure failure)
+    private async Task ReportAsync(JobFailure failure)
     {
+        if (FailureRunner is null)
+        {
+            return;
+        }
+
         try
         {
-            FailureRunner?.Enqueue(new JobStart(JobStart.Failed) { Failure = failure });
+            await FailureRunner.EnqueueAsync(JobStart.Failed, JobRun.NoData, failure);
         }
-        catch (InvalidOperationException exception)
+        catch (Exception exception)
         {
-            LogNotTold(exception, job.Name, FailureRunner!.Job.Name);
+            LogNotTold(exception, job.Name, FailureRunner.Job.Name);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {Job}: {Count} waiting runs are dropped, because the application is stopping: {RunIds}")]
-    private partial void LogDropped(string job, int count, string runIds);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {Job}: {Count} waiting runs stay in line and go after the next start: {RunIds}")]
+    private partial void LogKept(string job, int count, string runIds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {Job} run {RunId} was cut off, because the application is stopping. It runs again as {NewRunId} after the next start")]
+    private partial void LogRepeated(string job, Guid runId, Guid newRunId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {Job}: the history couldn't store what became of queued run {RunId}, so after a restart it may count as interrupted")]
+    private partial void LogNotKept(Exception error, string job, Guid runId);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {Job} couldn't start its waiting run {RunId}")]
     private partial void LogNotStarted(Exception error, string job, Guid runId);
@@ -412,12 +603,14 @@ internal sealed partial class ScheduleLoop(JobRunner runner, JobSchedule schedul
             if (schedule.RunMissed)
             {
                 LogCatchingUp(runner.Job.Name);
-                await runner.RunAsync(new JobStart("schedule"), wait: false, cancellationToken);
+
+                // Runs that were kept in line may have the job, and then it waits for its turn.
+                await runner.RunAsync(new JobStart("schedule"), wait: true, cancellationToken);
             }
             else
             {
                 LogMissed(runner.Job.Name, missed);
-                runner.ReportNotRun("missed", missed, $"The run due at {missed:yyyy-MM-dd HH:mm:ss} UTC was missed, because the engine wasn't running.");
+                await runner.ReportNotRunAsync("missed", missed, $"The run due at {missed:yyyy-MM-dd HH:mm:ss} UTC was missed, because the engine wasn't running.");
             }
         }
 
@@ -451,7 +644,7 @@ internal sealed partial class ScheduleLoop(JobRunner runner, JobSchedule schedul
             if (skipped.Count > 0)
             {
                 LogSkipped(runner.Job.Name, skipped.Count, skipped[0]);
-                runner.ReportNotRun("skipped", skipped[0], skipped.Count == 1
+                await runner.ReportNotRunAsync("skipped", skipped[0], skipped.Count == 1
                     ? $"The run due at {skipped[0]:yyyy-MM-dd HH:mm:ss} UTC was skipped, because the job was still busy."
                     : $"{skipped.Count} runs, the first due at {skipped[0]:yyyy-MM-dd HH:mm:ss} UTC, were skipped, because the job was still busy.");
             }

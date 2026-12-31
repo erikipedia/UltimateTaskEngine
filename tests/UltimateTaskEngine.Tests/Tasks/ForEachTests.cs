@@ -81,7 +81,7 @@ public sealed class ForEachTests : TaskRunner
         Assert.Equal(["region,shop,total", "N,a,1", "N,NULL,3"], Lines(groups[0].Rows));
         Assert.Equal(2, (await Run<IReadOnlyList<TableGroup>>("table.split", new SplitInput(table, ["region"], IgnoreCase: true))).Count);
         Assert.Equal(4, rows.Count);
-        Assert.Equal((object?)3L, rows[2]["TOTAL"]);
+        Assert.Equal(3L, rows[2]["TOTAL"]);
         Assert.Null(rows[2]["shop"]);
         Assert.Contains("group by", (await RunToError("table.split", new SplitInput(table, []))).Message);
         Assert.Contains("no column 'nope'", (await RunToError("table.split", new SplitInput(table, ["nope"]))).Message);
@@ -280,7 +280,7 @@ public sealed class ForEachTests : TaskRunner
             .Build());
 
         var empty = await Fixture.Engine.Submit(pipeline, Array.Empty<string>()).Completion.WaitAsync(EngineFixture.Limit);
-        var missing = await Fixture.Engine.Submit(pipeline, null).Completion.WaitAsync(EngineFixture.Limit);
+        var missing = await Fixture.Engine.Submit(pipeline).Completion.WaitAsync(EngineFixture.Limit);
         var text = await Fixture.Engine.Submit(pipeline, "not a list").Completion.WaitAsync(EngineFixture.Limit);
         var wrong = await Fixture.Engine.Submit(pipeline, new[] { 1, 2 }).Completion.WaitAsync(EngineFixture.Limit);
 

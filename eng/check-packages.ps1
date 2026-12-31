@@ -8,7 +8,7 @@ Where the packages are.
 param([Parameter(Mandatory)][string]$Folder)
 
 $ErrorActionPreference = 'Stop'
-$names = @('', '.Hosting', '.Tasks', '.Tasks.Mail', '.Tasks.MongoDb', '.Tasks.Pdf', '.Tasks.Sftp') | ForEach-Object { "UltimateTaskEngine$_" }
+$names = @('', '.Hosting', '.Tasks', '.Tasks.Geo', '.Tasks.Mail', '.Tasks.MongoDb', '.Tasks.Pdf', '.Tasks.Sftp') | ForEach-Object { "UltimateTaskEngine$_" }
 $problems = @()
 $found = @{}
 foreach ($file in Get-ChildItem $Folder -Filter *.nupkg) {

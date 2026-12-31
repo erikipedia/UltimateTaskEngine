@@ -47,6 +47,8 @@ internal sealed partial class PipelineCompiler(PipelineDefinition definition, Ta
         for (var i = 0; i < steps.Count; i++)
         {
             var (id, taskType) = (steps[i].Id, steps[i].TaskType);
+            // It can come from JSON, so it can be null.
+            // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
             if (id is null || !StepIdPattern().IsMatch(id))
             {
                 _errors.Add($"Step id '{id}' must start with a letter and contain only letters, digits, '-' and '_'.");
@@ -56,6 +58,8 @@ internal sealed partial class PipelineCompiler(PipelineDefinition definition, Ta
                 _errors.Add($"More than one step has the id '{id}'.");
             }
 
+            // It can come from JSON, so it can be null.
+            // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
             if (taskType is null || !registry.TryGet(taskType, out _tasks[i]))
             {
                 _errors.Add($"Step '{id}': no task type named '{taskType}' is registered.");
@@ -610,7 +614,7 @@ internal sealed partial class PipelineCompiler(PipelineDefinition definition, Ta
         return target.IsAssignableFrom(typeof(Dictionary<,>).MakeGenericType(key, value)) ? value : null;
     }
 
-    private Func<PipelineValues, object?>? BindDictionary(
+    private Func<PipelineValues, object?> BindDictionary(
         IReadOnlyList<KeyValuePair<string, StepInput>> sources, Type valueType, string path, HashSet<int> dependencies)
     {
         var entries = new List<(string Name, Func<PipelineValues, object?>? Get)>();
@@ -669,6 +673,8 @@ internal sealed partial class PipelineCompiler(PipelineDefinition definition, Ta
 
     private int? FindStep(string stepId, string path, HashSet<int> dependencies)
     {
+        // It can come from JSON, so it can be null.
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
         if (stepId is null || !_indexes.TryGetValue(stepId, out var index))
         {
             _errors.Add($"In {path}: there is no step '{stepId}'.");

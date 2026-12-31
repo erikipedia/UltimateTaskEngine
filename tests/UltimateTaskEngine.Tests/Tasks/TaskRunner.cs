@@ -1,3 +1,4 @@
+using System.Globalization;
 using UltimateTaskEngine.Tasks;
 
 namespace UltimateTaskEngine.Tests.Tasks;
@@ -41,9 +42,9 @@ public abstract class TaskRunner : IAsyncLifetime
 
     private static string Cell(object value) => value switch
     {
-        DateOnly date => date.ToString("yyyy-MM-dd", null),
-        DateTime time => time.ToString("O", null),
-        IFormattable number => number.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+        DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        DateTime time => time.ToString("O", CultureInfo.InvariantCulture),
+        IFormattable number => number.ToString(null, CultureInfo.InvariantCulture),
         _ => value.ToString()!,
     };
 }

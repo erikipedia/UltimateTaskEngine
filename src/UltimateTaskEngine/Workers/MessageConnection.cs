@@ -66,11 +66,11 @@ internal sealed class MessageConnection(Stream stream) : IAsyncDisposable
         await _sending.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await stream.WriteAsync(length).ConfigureAwait(false);
+            await stream.WriteAsync(length, CancellationToken.None).ConfigureAwait(false);
             for (var start = 0; start < body.Length; start += ChunkBytes)
             {
                 var chunk = body.AsMemory(start, Math.Min(ChunkBytes, body.Length - start));
-                await stream.WriteAsync(chunk).ConfigureAwait(false);
+                await stream.WriteAsync(chunk, CancellationToken.None).ConfigureAwait(false);
                 if (start > 0)
                 {
                     // Not for the first part, because a small message can be sent even if nobody reads it.
@@ -78,7 +78,7 @@ internal sealed class MessageConnection(Stream stream) : IAsyncDisposable
                 }
             }
 
-            await stream.FlushAsync().ConfigureAwait(false);
+            await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {

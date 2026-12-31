@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace UltimateTaskEngine.Hosting;
@@ -78,7 +77,7 @@ internal sealed class StatusApi(TaskEngineHost host, int port) : IAsyncDisposabl
             return known;
         }
 
-        if (host.Runners.Select(r => r.FindWaiting(id)).FirstOrDefault(r => r is not null) is { } waiting)
+        if ((host.Runners.Select(r => r.FindWaiting(id)).FirstOrDefault(r => r is not null) ?? host.FindWithoutJob(id)) is { } waiting)
         {
             return (waiting, []);
         }
@@ -94,7 +93,8 @@ internal sealed class StatusApi(TaskEngineHost host, int port) : IAsyncDisposabl
         foreach (var runner in host.Runners)
         {
             var state = await host.History.GetJobAsync(runner.Job.Name, context.RequestAborted);
-            var last = (await host.History.GetRunsAsync(runner.Job.Name, 1, context.RequestAborted)).FirstOrDefault();
+            var runs = await host.History.GetRunsAsync(runner.Job.Name, 1, context.RequestAborted);
+            var last = runs.Count > 0 ? runs[0] : null;
             jobs.Add(new
             {
                 name = runner.Job.Name,

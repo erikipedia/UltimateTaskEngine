@@ -190,11 +190,11 @@ public sealed class WebGetTableTask(WebConnections connections) : ITask<WebGetTa
         fields.WarnIfNeverFound(context.Logger, rows.Count);
         return Table.FromChecked(fields.Columns, rows);
 
-        InvalidDataException TooMany(WebCall call) => new($"{call} has more than {paging!.MaxPages} pages.");
+        InvalidDataException TooMany(WebCall call) => new($"{call} has more than {paging.MaxPages} pages.");
 
         WebCall? FollowLink(WebCall call, WebAnswer response, JsonElement json)
         {
-            var link = paging!.NextPath is null ? LinkHeader.FindNext(response.Links) : FindNext(json);
+            var link = paging.NextPath is null ? LinkHeader.FindNext(response.Links) : FindNext(json);
             if (link is null)
             {
                 return null;
@@ -207,12 +207,12 @@ public sealed class WebGetTableTask(WebConnections connections) : ITask<WebGetTa
         }
 
         WebCall? FollowCursor(WebCall call, JsonElement json) =>
-            FindNext(json) is { } cursor ? WithQuery(call, paging!.Parameter, cursor) : null;
+            FindNext(json) is { } cursor ? WithQuery(call, paging.Parameter, cursor) : null;
 
         // Null, false and empty text all mean that this is the last page.
         string? FindNext(JsonElement json)
         {
-            if (JsonFields.Find(json, paging!.NextPath!.Split('.')) is not { } value)
+            if (JsonFields.Find(json, paging.NextPath!.Split('.')) is not { } value)
             {
                 return null;
             }

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using UltimateTaskEngine.Tasks;
 using Xunit.Abstractions;
@@ -17,6 +18,8 @@ public sealed class ServerTests(ITestOutputHelper output) : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        // Null if the test was skipped.
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
         if (_provider is not null)
         {
             await SqlAsync($"DROP TABLE {Name(_table)}");
@@ -176,7 +179,7 @@ public sealed class ServerTests(ITestOutputHelper output) : IAsyncLifetime
     public async Task Many_rows_are_written_quickly(Server server)
     {
         const int count = 20_000;
-        Column[] columns = [new("id", ColumnType.Integer), new("a", ColumnType.Text), new("b", ColumnType.Decimal)];
+        Column[] columns = [new("id", ColumnType.Integer), new("a"), new("b", ColumnType.Decimal)];
         await StartAsync(server, columns);
         await SqlAsync($"CREATE UNIQUE INDEX {Name($"{_table}i")} ON {Name(_table)} ({Name("id")})");
         Table Rows(int first) => new(columns, Enumerable.Range(first, count).Select(i => new object?[] { i, $"Name {i}", i / 100m }));
@@ -221,7 +224,7 @@ public sealed class ServerTests(ITestOutputHelper output) : IAsyncLifetime
             $"SELECT {Name("id")} FROM {Name(_table)} WHERE {Name("id")} = ANY(ARRAY[@ids]) ORDER BY {Name("id")}",
             new Dictionary<string, object?> { ["ids"] = new[] { 1, 3 } }));
 
-        Assert.Equal([1L, 3L], table.Rows.Select(r => Convert.ToInt64(r[0])));
+        Assert.Equal([1L, 3L], table.Rows.Select(r => Convert.ToInt64(r[0], CultureInfo.InvariantCulture)));
     }
 
     private static string[] Sorted(Table table) =>
@@ -230,9 +233,9 @@ public sealed class ServerTests(ITestOutputHelper output) : IAsyncLifetime
     // Databases fill decimals up with zeros, which doesn't change their value.
     private static string Format(object cell) => cell switch
     {
-        decimal number => number.ToString("0.############", System.Globalization.CultureInfo.InvariantCulture),
+        decimal number => number.ToString("0.############", CultureInfo.InvariantCulture),
         DateTime time => time.ToString("O"),
-        IFormattable value => value.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+        IFormattable value => value.ToString(null, CultureInfo.InvariantCulture),
         _ => cell.ToString()!,
     };
 

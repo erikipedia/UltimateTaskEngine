@@ -83,6 +83,9 @@ public sealed class JobDefinition
 
     internal int QueueLimit { get; private set; } = 100;
 
+    /// <summary>How often a queued run that keeps being cut off is started in all, or 0 if it isn't run again.</summary>
+    internal int MaxStarts { get; private set; }
+
     internal string? FailureJob { get; private set; }
 
     internal bool AlsoIfSkipped { get; private set; }
@@ -165,13 +168,34 @@ public sealed class JobDefinition
         return _data.TryAdd(name, value) ? this : throw new ArgumentException($"Job '{Name}' already has a value named '{name}'.", nameof(name));
     }
 
-    /// <summary>How many runs of the job may wait in line, see <see cref="TaskEngineHost.QueueRun"/>. 100 if not set.</summary>
+    /// <summary>How many runs of the job may wait in line, see <see cref="TaskEngineHost.QueueRunAsync"/>. 100 if not set.</summary>
     /// <param name="limit">The number, 1 or more.</param>
     /// <returns>The same job.</returns>
     public JobDefinition WithQueueLimit(int limit)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         QueueLimit = limit;
+        return this;
+    }
+
+    /// <summary>
+    /// Runs a queued run again, from its first step, if the application stopped or crashed while it was going. Only for
+    /// a pipeline that's safe to repeat: what the first run did, such as sending an email, happens again. Without this,
+    /// such a run is marked <c>Interrupted</c>. Runs that were still waiting are always kept.
+    /// </summary>
+    /// <remarks>
+    /// It becomes a new run with a new id; the old one's error in the history says which. Runs started by a schedule or
+    /// by <see cref="TaskEngineHost.RunNowAsync(string, CancellationToken)"/> aren't run again. Files always are.
+    /// </remarks>
+    /// <param name="maxStarts">
+    /// How often a run is started in all when the application keeps crashing during it, 2 or more. After that it's marked
+    /// <c>Interrupted</c>, in case it's the run that causes the crash. Being cut off by a normal stop doesn't count.
+    /// </param>
+    /// <returns>The same job.</returns>
+    public JobDefinition RepeatInterrupted(int maxStarts = 3)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxStarts, 2);
+        MaxStarts = maxStarts;
         return this;
     }
 

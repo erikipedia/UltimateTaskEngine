@@ -237,7 +237,7 @@ internal sealed class JsonFields
 
         for (var parts = 1; parts <= path.Length; parts++)
         {
-            var name = parts == 1 ? path[0] : string.Join('.', path[..parts]!);
+            var name = parts == 1 ? path[0] : string.Join('.', path[..parts]);
             if (json.TryGetProperty(name, out var inner) && Find(inner, path[parts..]) is { } found)
             {
                 return found;

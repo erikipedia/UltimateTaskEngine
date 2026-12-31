@@ -43,6 +43,7 @@ public static class StandardTasks
             .AddTask<ToJsonTask>()
             .AddTask<FromCsvTask>()
             .AddTask<ToCsvTask>()
+            .AddTask<ExtractTextTask>()
             .AddTask<TextTemplateTask>();
     }
 
@@ -207,6 +208,8 @@ public static class StandardTasks
         configure?.Invoke(options);
         try
         {
+            // Applications without nullable checks can pass null.
+            // ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
             MessageSenders.CheckEmail(from ?? "");
             if (options.TestRecipient is { } test)
             {

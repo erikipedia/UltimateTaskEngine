@@ -7,8 +7,8 @@ using UltimateTaskEngine.Tasks;
 
 // The files are next to the program.
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-const string Database = "Data Source=shop.db";
-await using (var connection = new SqliteConnection(Database))
+const string database = "Data Source=shop.db";
+await using (var connection = new SqliteConnection(database))
 {
     await connection.OpenAsync();
     var create = connection.CreateCommand();
@@ -22,7 +22,7 @@ builder.Services.AddUltimateTaskEngine(engine => engine
     .AddFileTasks("data")
     .AddTableTasks()
     .AddDatabaseTasks()
-    .AddDatabase("shop", _ => new SqliteConnection(Database)));
+    .AddDatabase("shop", _ => new SqliteConnection(database)));
 using var host = builder.Build();
 
 var engine = host.Services.GetRequiredService<TaskEngine>();

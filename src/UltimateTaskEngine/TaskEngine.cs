@@ -72,6 +72,18 @@ public sealed partial class TaskEngine : IAsyncDisposable, IDisposable
     /// <summary>The agents connected now. Empty without <see cref="TaskEngineOptions.AgentServer"/>.</summary>
     public IReadOnlyList<AgentInfo> Agents => _agentServer?.Agents ?? [];
 
+    /// <summary>Whether it takes no more runs, because it's being stopped or a task's failure stopped it.</summary>
+    internal bool IsStopping
+    {
+        get
+        {
+            lock (_lifecycle)
+            {
+                return _stopping;
+            }
+        }
+    }
+
     /// <summary>The port the agent server listens on, once started, or null without one.</summary>
     public int? AgentServerPort => _agentServer?.Port;
 

@@ -147,7 +147,7 @@ public sealed class FakeAccountingService : IAsyncDisposable
             }
 
             // The same payment again is answered as before, so a lost answer can't make anyone pay twice.
-            if (!_payments.ContainsKey(payment.Reference))
+            if (!_payments.TryGetValue(payment.Reference, out _))
             {
                 var index = _invoices.FindIndex(i => i.Id == payment.InvoiceId);
                 if (index < 0)

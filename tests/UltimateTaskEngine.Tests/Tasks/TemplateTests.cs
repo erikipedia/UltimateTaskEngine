@@ -101,7 +101,7 @@ public sealed class TemplateTests : TaskRunner
     public async Task Now_is_when_the_run_started()
     {
         var before = DateTime.UtcNow;
-        var now = DateTime.Parse(await Fill("{{now}}"), null, System.Globalization.DateTimeStyles.AdjustToUniversal);
+        var now = DateTime.Parse(await Fill("{{now}}"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
         Assert.InRange(now, before.AddSeconds(-1), DateTime.UtcNow);
         Assert.Matches(@"^orders-\d{4}-\d\d-\d\d\.csv$", await Fill("orders-{{ now | date: 'yyyy-MM-dd' }}.csv"));
         Assert.Equal("mine", await Run<string>("text.template", new TextTemplateInput("{{now}}", Values: new Dictionary<string, object?> { ["now"] = "mine" })));

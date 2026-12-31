@@ -59,6 +59,8 @@ public sealed class Table
     {
         for (var i = 0; i < columns.Length; i++)
         {
+            // It can come from JSON, so it can be null.
+            // ReSharper disable once ConditionalAccessQualifierIsNonNullableAccordingToAPIContract
             if (string.IsNullOrWhiteSpace(columns[i]?.Name))
             {
                 throw new ArgumentException($"Column {i + 1} has no name.", nameof(columns));
@@ -107,6 +109,8 @@ public sealed class Table
 
     private IReadOnlyList<object?> CheckRow(IReadOnlyList<object?> row, int index)
     {
+        // It can come from JSON, so it can be null.
+        // ReSharper disable once ConditionalAccessQualifierIsNonNullableAccordingToAPIContract
         if (row?.Count != Columns.Count)
         {
             throw new ArgumentException($"Row {index + 1} has {row?.Count ?? 0} values, but there are {Columns.Count} columns.");

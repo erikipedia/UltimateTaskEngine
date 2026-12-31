@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using UltimateTaskEngine.Tasks;
@@ -402,7 +403,7 @@ public class ChildProcessTests
         {
             var line = await application.StandardOutput.ReadLineAsync().WaitAsync(EngineFixture.Limit);
             Assert.NotNull(line);
-            worker = Regex.Match(line, @"^Blocking (\d+)$") is { Success: true } match ? int.Parse(match.Groups[1].Value) : 0;
+            worker = Regex.Match(line, @"^Blocking (\d+)$") is { Success: true } match ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
         }
 
         Assert.True(IsRunning(worker));
@@ -494,7 +495,7 @@ public class ChildProcessTests
         .. fixture.Log.Entries
             .Select(e => Regex.Match(e.Message, @"^Blocking (\d+)$"))
             .Where(m => m.Success)
-            .Select(m => int.Parse(m.Groups[1].Value)),
+            .Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)),
     ];
 
     internal static bool IsRunning(int processId)

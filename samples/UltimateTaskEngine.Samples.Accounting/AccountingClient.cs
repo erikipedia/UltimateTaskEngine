@@ -83,17 +83,17 @@ public sealed class AccountingClient : IDisposable
     /// </summary>
     internal async Task<(string? Id, string? Refusal)> AddPaymentAsync(Payment payment, CancellationToken cancellationToken)
     {
-        const string What = "writing a payment";
+        const string what = "writing a payment";
         using var response = await SendAsync(
-            () => new HttpRequestMessage(HttpMethod.Post, "payments") { Content = JsonContent.Create(payment, options: Json) }, What, cancellationToken);
+            () => new HttpRequestMessage(HttpMethod.Post, "payments") { Content = JsonContent.Create(payment, options: Json) }, what, cancellationToken);
         // Only the status that this service uses for a payment it won't take. A 404, for example, means a wrong address.
         if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
         {
             return (null, await GetMessageAsync(response, cancellationToken));
         }
 
-        await CheckAsync(response, What, cancellationToken);
-        return ((await ReadAsync<PaymentAdded>(response, What, cancellationToken)).Id, null);
+        await CheckAsync(response, what, cancellationToken);
+        return ((await ReadAsync<PaymentAdded>(response, what, cancellationToken)).Id, null);
     }
 
     /// <summary>Sends one request and waits for the whole answer, for as long as the settings allow.</summary>

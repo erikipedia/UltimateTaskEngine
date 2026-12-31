@@ -50,6 +50,8 @@ public sealed class DatabaseQueryTask(DatabaseConnections databases) : ITask<Dat
                 command.Cancel();
                 try
                 {
+                    // Disposed here to catch the error. A second time does nothing.
+                    // ReSharper disable once DisposeOnUsingVariable
                     await reader.DisposeAsync();
                 }
                 catch (DbException)

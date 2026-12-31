@@ -42,6 +42,17 @@ public sealed record JobState(string Job, DateTime? LastStartedAt, DateTime? Las
 /// <param name="ModifiedAt">When it was last written, in UTC.</param>
 public sealed record FileStamp(string Path, long Length, DateTime ModifiedAt);
 
+/// <summary>A job's run that waits in line, or that came from the line and hasn't ended yet.</summary>
+/// <param name="Id">The id the run has, or will have.</param>
+/// <param name="Job">The job.</param>
+/// <param name="Trigger">What started it, see <see cref="JobRun.Trigger"/>.</param>
+/// <param name="QueuedAt">When it was put in line, in UTC.</param>
+/// <param name="Details">What the run needs besides, as text. Only the host reads it.</param>
+/// <param name="IsStarted">Whether it has left the line and is going, rather than waiting.</param>
+/// <param name="Starts">How often it was started before, counting the runs that it repeats.</param>
+public sealed record QueuedRun(
+    Guid Id, string Job, string Trigger, DateTime QueuedAt, string Details, bool IsStarted = false, int Starts = 0);
+
 /// <summary>
 /// Keeps runs and job progress between restarts. <see cref="SqliteRunHistory"/> is the built-in one; implement
 /// this to keep them somewhere else.
@@ -102,6 +113,33 @@ public interface IRunHistory
     /// <param name="runId">The run that dealt with it.</param>
     /// <returns>A task that completes once it's stored.</returns>
     Task RecordFileAsync(string job, FileStamp file, Guid runId);
+
+    /// <summary>
+    /// Adds a run to the end of the line. The order is that of the calls, which can come before the last one is stored.
+    /// Once it's stored, the run must survive a crash.
+    /// </summary>
+    /// <param name="run">The run.</param>
+    /// <returns>A task that completes once it's stored.</returns>
+    Task AddQueuedAsync(QueuedRun run);
+
+    /// <summary>
+    /// Changes a run in the line, which keeps its place. If the new one has another id, it's a repeat of a run that was
+    /// cut off, and the old run's error must say so.
+    /// </summary>
+    /// <param name="id">The id it has in the line now.</param>
+    /// <param name="run">What it becomes.</param>
+    /// <returns>A task that completes once it's stored.</returns>
+    Task ReplaceQueuedAsync(Guid id, QueuedRun run);
+
+    /// <summary>Takes a run out of the line, because it has ended. Must be stored after the end of the run itself.</summary>
+    /// <param name="id">The run's id.</param>
+    /// <returns>A task that completes once it's stored.</returns>
+    Task RemoveQueuedAsync(Guid id);
+
+    /// <summary>Gets every run that's in the line, those of all jobs together, in order.</summary>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    /// <returns>The runs.</returns>
+    Task<IReadOnlyList<QueuedRun>> GetQueuedAsync(CancellationToken cancellationToken);
 
     /// <summary>Gets a job's progress.</summary>
     /// <param name="job">The job.</param>

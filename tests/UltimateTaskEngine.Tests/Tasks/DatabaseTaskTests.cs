@@ -347,7 +347,7 @@ public sealed class DatabaseTaskTests : IAsyncLifetime
         Assert.Equal(new DateTime(2026, 1, 2), DatabaseSyntax.Oracle.ToParameter(new DateOnly(2026, 1, 2)));
         Assert.Equal(1, DatabaseSyntax.Oracle.ToParameter(true));
         Assert.Equal(true, DatabaseSyntax.Standard.ToParameter(true));
-        var parameter = new Microsoft.Data.Sqlite.SqliteParameter();
+        var parameter = new SqliteParameter();
         DatabaseSyntax.SqlServer.SetValue(parameter, new DateTime(2026, 1, 2));
         Assert.Equal(System.Data.DbType.DateTime2, parameter.DbType);
         Assert.Equal(true, DatabaseValues.ToCell((short)1, ColumnType.Boolean));

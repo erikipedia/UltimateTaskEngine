@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace UltimateTaskEngine;
 
 /// <summary>A checked pipeline, ready to run any number of times.</summary>
@@ -59,12 +61,26 @@ public sealed class Pipeline
     /// <exception cref="ArgumentException">The text can't be read as that type.</exception>
     internal object? ReadInputText(string text, params IReadOnlyList<string> member)
     {
+        return InputType(member) is { } type && !type.IsAssignableFrom(typeof(string)) ? PipelineCompiler.FromText(text, type) : text;
+    }
+
+    /// <summary>
+    /// Reads JSON as the type that the steps need for this member of the input. It stays JSON if the steps need
+    /// different types, or if the type isn't known; each step then reads it as its own.
+    /// </summary>
+    /// <exception cref="ArgumentException">The JSON can't be read as that type.</exception>
+    internal object? ReadInputJson(JsonElement json, params IReadOnlyList<string> member) =>
+        InputType(member) is { } type ? PipelineCompiler.FromJson(json, type) : json;
+
+    /// <summary>The one type that the steps need for this member of the input, or null if there isn't exactly one.</summary>
+    private Type? InputType(IReadOnlyList<string> member)
+    {
         var types = _inputUses
             .Where(use => use.Members is { } members && members.SequenceEqual(member, StringComparer.OrdinalIgnoreCase))
             .Select(use => use.Type)
             .Distinct()
             .ToList();
-        return types is [var type] && !type.IsAssignableFrom(typeof(string)) ? PipelineCompiler.FromText(text, type) : text;
+        return types is [var type] ? type : null;
     }
 
     /// <summary>Checks that an input fits the steps that use it.</summary>

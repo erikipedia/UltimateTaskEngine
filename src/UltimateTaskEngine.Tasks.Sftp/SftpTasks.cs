@@ -382,7 +382,7 @@ internal static class Sftp
 }
 
 /// <summary>Paths on the server. Pipelines can't leave the root folder.</summary>
-internal static partial class SftpPaths
+internal static class SftpPaths
 {
     public static string Root(string root)
     {

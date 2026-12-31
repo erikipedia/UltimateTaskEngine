@@ -95,8 +95,8 @@ internal sealed partial class Template
     }
 
     private static TemplateOptions CreateOptions() => new TemplateOptionsBuilder()
-        .WithStrictVariables(true)
-        .WithStrictFilters(true)
+        .WithStrictVariables()
+        .WithStrictFilters()
         .WithCultureInfo(System.Globalization.CultureInfo.InvariantCulture)
         .WithTimeZone(TimeZoneInfo.Utc)
         .WithMaxSteps(MaxSteps)

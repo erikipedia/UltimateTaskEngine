@@ -113,13 +113,13 @@ internal static class RowConditions
                 return row => row[index] is string text && row[second] is string part && test(text, part);
             }
 
-            var value = (string)Read(condition, condition.Value, type)!;
+            var value = (string)Read(condition, condition.Value, type);
             return row => row[index] is string text && test(text, value);
         }
 
         Func<IReadOnlyList<object?>, bool> Among(bool wanted)
         {
-            var values = condition.Values!.Select(v => new object?[] { Read(condition, v, type) }).ToHashSet(new CellsComparer(ignoreCase));
+            var values = condition.Values!.Select(v => new[] { Read(condition, v, type) }).ToHashSet(new CellsComparer(ignoreCase));
             return row => row[index] is { } cell && values.Contains([cell]) == wanted;
         }
     }
@@ -141,7 +141,7 @@ internal static class RowConditions
         }
     }
 
-    private static object? Read(FilterCondition condition, object? value, ColumnType type)
+    private static object Read(FilterCondition condition, object? value, ColumnType type)
     {
         try
         {

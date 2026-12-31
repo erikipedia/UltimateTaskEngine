@@ -280,7 +280,7 @@ public sealed class MailServerTests : EngineTests
     };
 
     private Task Send(string address, string subject, string body, params TextAttachment[] attachments) =>
-        Run<UltimateTaskEngine.Tasks.SendResult>("email.send", new EmailSendInput("smtp", [address], subject, body, Attachments: attachments));
+        Run<Tasks.SendResult>("email.send", new EmailSendInput("smtp", [address], subject, body, Attachments: attachments));
 
     private static async Task CreateFolder(string name)
     {

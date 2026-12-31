@@ -60,10 +60,16 @@ public sealed class MailboxFindTask(Mailboxes mailboxes) : ITask<MailboxFindInpu
         var rows = summaries.OrderBy(s => s.UniqueId.Id).Select(s => (IReadOnlyList<object?>)
         [
             Mail.Id(folder, s.UniqueId),
+            // Servers may leave these out.
+            // ReSharper disable once ConditionalAccessQualifierIsNonNullableAccordingToAPIContract
             s.Envelope?.From?.ToString(),
+            // As above.
+            // ReSharper disable once ConditionalAccessQualifierIsNonNullableAccordingToAPIContract
             s.Envelope?.To?.ToString(),
             s.Envelope?.Subject,
             s.Envelope?.Date?.UtcDateTime,
+            // The column holds a long, and this is a uint.
+            // ReSharper disable once RedundantCast
             (long?)s.Size,
             s.Flags?.HasFlag(MessageFlags.Seen),
             (long)s.Attachments.Count(),

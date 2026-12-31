@@ -46,6 +46,7 @@ For a file with text from people you don't trust, set `safeForSpreadsheets` in `
 | `table.compare` | What was added, removed and changed between two versions of a table. `changesColumn` lists the changed columns, and `ignore` names the ones that don't matter |
 | `table.aggregate`, `table.pivot` | One row per group, and a cross table |
 | `table.expand-list`, `table.expand-object` | One row per item of a list of values, and one column per field of a JSON object |
+| `table.extract-text` | Values from texts, such as emails: one column per value |
 | `table.children` | A table of its own from the lists of objects in a column, such as an order's lines |
 | `table.split`, `table.rows` | Groups or rows for `forEach` |
 | `table.has-rows` | Yes or no, for `when` |
@@ -75,6 +76,26 @@ For a file with text from people you don't trust, set `safeForSpreadsheets` in `
     "fields": { "value": [{ "name": "sku" }, { "name": "price", "path": "price.net", "type": "decimal" }] },
     "positionColumn": { "value": "line" } } } }
 ```
+
+**Values from texts.** `table.extract-text` finds values in a column with texts, such as the `text` of the emails from `mailbox.read`. Write the words around a value, with `{text}`, `{number}` or `{date}` in its place:
+
+```json
+{ "id": "requests", "task": "table.extract-text", "input": { "fields": {
+    "table": { "from": "messages" }, "column": { "value": "text" }, "region": { "value": "en-US" },
+    "values": { "value": [
+      { "name": "orderId", "find": "Order Id: {number}", "type": "text" },
+      { "name": "ordered", "find": "Order date: {date}" },
+      { "name": "total", "find": "Total: ${number}" },
+      { "name": "customer", "find": "Customer: {text}" }] } } } }
+```
+
+- Each text gives one row. The new columns take the place of the text, unless you set `keepColumn`. A value that isn't there is null, so `table.filter` can set incomplete ones apart. If no text has it, the log says so. An email that only has HTML has no `text`, so all its values are null.
+- Extra spaces don't matter, nor do capital and small letters. `{text}` goes on until the words after it, or else the end of the line. If the value is on the next line, put `\n` in the words: `Customer:\n{text}`.
+- A `{number}` is a decimal and a `{date}` a date, unless `type` says otherwise. Ids are best kept as `text`, so that `00123` keeps its zeros. An id with letters or dashes, such as `A-123`, needs `{text}` or a pattern.
+- `region` says how numbers and dates are written: `1,234` is a thousand in `en-US` and a bit more than one in `de-DE`. Without it, only `1234.5` and `2026-12-31` are read. For dates in one fixed style, give the value a `format` such as `dd/MM/yyyy`.
+- A value that's there but can't be read, such as 31 February, is an error. With `"unreadable": "null"` it's null, and the log says why.
+- If a value is in the text more than once, the first counts. `"which": "last"` takes the last, and `"which": "fail"` makes it an error.
+- For harder cases, use `pattern` instead of `find`: a .NET regular expression, such as `"pattern": "ref ([A-Z]{2}-\\d+)"`. The value is its first group. A search that takes more than 2 seconds is an error.
 
 **Ranges of dates.** The output of `date.range` has `start` and `end` in UTC for times (`>= start` and `< end`), and `firstDay` and `lastDay` for dates. All follow the days of the time zone you name, also when clocks change:
 

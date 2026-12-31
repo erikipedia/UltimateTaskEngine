@@ -216,7 +216,7 @@ internal static partial class FormulaFunctions
     private static FormulaPart Text(FormulaPart[] a)
     {
         var format = a.Length > 1 ? FixedText(a[1], "TEXT's format") : null;
-        if (format is not null && a[0].Type is ColumnType.Date or ColumnType.DateTime && MonthsAsMinutes().IsMatch(format!))
+        if (format is not null && a[0].Type is ColumnType.Date or ColumnType.DateTime && MonthsAsMinutes().IsMatch(format))
         {
             throw new ArgumentException($"In the format '{format}', mm means minutes. Months are MM.");
         }

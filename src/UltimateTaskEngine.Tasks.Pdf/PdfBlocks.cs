@@ -123,6 +123,8 @@ public sealed record PdfBlock(
         try
         {
             var blocks = JsonSerializer.Deserialize<PdfBlock[]>(json, Options);
+            // It comes from JSON, so it can be null.
+            // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
             return blocks is not null && Array.TrueForAll(blocks, b => b is not null)
                 ? blocks
                 : throw new ArgumentException("The blocks must be a list, without null.");

@@ -204,7 +204,7 @@ public sealed class PdfTaskTests : IAsyncLifetime, IDisposable
         var orders = new Table(
             [new("shop"), new("day", ColumnType.Date), new("total", ColumnType.Decimal)],
             [["North \"1\"", new DateOnly(2026, 3, 1), 1200.5m], ["South", new DateOnly(2026, 3, 2), 7m], ["North \"1\"", new DateOnly(2026, 3, 3), 3m]]);
-        const string Template = """
+        const string template = """
             [
             {% for shop in shops %}
               { "type": "heading", "level": 2, "text": {{ shop.shop | json }} },
@@ -215,7 +215,7 @@ public sealed class PdfTaskTests : IAsyncLifetime, IDisposable
             """;
         var shops = new Table([new("shop")], [["North \"1\""], ["South"]]);
         var json = await Run<string>("text.template", new TextTemplateInput(
-            Template, Format: TemplateFormat.Json, Tables: new Dictionary<string, Table> { ["shops"] = shops, ["orders"] = orders }));
+            template, Format: TemplateFormat.Json, Tables: new Dictionary<string, Table> { ["shops"] = shops, ["orders"] = orders }));
 
         var pdf = await Run<FileContent>("pdf.create", new PdfCreateInput(BlocksJson: json, Region: "de-DE", Footer: null));
 

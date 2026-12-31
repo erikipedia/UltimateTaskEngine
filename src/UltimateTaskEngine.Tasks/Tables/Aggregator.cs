@@ -146,7 +146,7 @@ internal sealed class Aggregator
         return _function switch
         {
             AggregateFunction.Count => values.LongCount(),
-            AggregateFunction.CountDistinct => ByValue(values).LongCount(),
+            AggregateFunction.CountDistinct => (long)ByValue(values).Count,
             AggregateFunction.Min => values.Aggregate((object?)null, (a, b) => a is null || Cell.Compare(b, a, _ignoreCase) < 0 ? b : a),
             AggregateFunction.Max => values.Aggregate((object?)null, (a, b) => a is null || Cell.Compare(b, a, _ignoreCase) > 0 ? b : a),
             AggregateFunction.Concatenate => values.Any() ? string.Join(_separator, values.Select(Cell.ToText)) : null,

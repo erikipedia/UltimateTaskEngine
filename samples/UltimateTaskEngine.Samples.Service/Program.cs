@@ -43,7 +43,7 @@ switch (args.FirstOrDefault())
         Console.WriteLine(AgentCertificates.Fingerprint(ServerCertificate(certificateFile, agents["Name"])));
         return 0;
 
-    case "new-agent-key" or "fingerprint":
+    case "new-agent-key":
         Console.Error.WriteLine("Usage: new-agent-key <agent id> | fingerprint");
         return 2;
 }

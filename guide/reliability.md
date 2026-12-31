@@ -1,13 +1,14 @@
 # Crashes, retries and limits
 
-The engine works in memory, inside your application. This page says what that means when something goes wrong.
+The engine works in memory, inside your application. Only the hosting package writes things down. This page says what that means when something goes wrong.
 
 ## What survives a crash
 
 | | If the application stops or crashes |
 |---|---|
-| Runs that are going | Lost. No pipeline goes on where it was. With the hosting package, they're marked `Interrupted` in the history at the next start |
-| Runs that are waiting, and retries that are due | Lost. When the application stops normally, the log lists the queued runs that were lost |
+| Runs that are going | Lost. No pipeline goes on where it was. With the hosting package, they're marked `Interrupted` in the history at the next start. Queued runs start again from the beginning if the job says [`RepeatInterrupted`](jobs.md#after-a-restart) |
+| A job's queued runs that are waiting | Kept in the history file. They go after the next start, in the same order |
+| Other runs that are waiting, such as those from `engine.Submit`, and retries that are due | Lost |
 | A file that was being handled | Handled again from the beginning after the next start |
 | A scheduled run that fell due meanwhile | Logged, but not made up unless the job says `runMissed` |
 | The history, and when each job last succeeded | Kept, in the SQLite file |
@@ -23,6 +24,7 @@ The engine never promises that something happens exactly once. A task's work can
 
 - its policy allows retries (`MaxAttempts`, 1 unless you change it). An attempt can fail *after* the work was done, for example when the answer of a web service gets lost;
 - a file is handled again because the application stopped halfway;
+- a queued run of a job with `RepeatInterrupted` is started again for the same reason;
 - a job runs again over the same data, by hand, with `runMissed`, or because a row changed during the last run;
 - an agent is lost while its task goes on, and the policy tries again elsewhere.
 
@@ -32,7 +34,7 @@ The engine doesn't retry when it knows that the first attempt may still be going
 
 | Ready-made task | If it runs twice |
 |---|---|
-| Tables, templates, PDF, and everything that only reads | No harm |
+| Tables, coordinates, templates, PDF, and everything that only reads | No harm |
 | `database.write` with `upsert`, `update` or `insertMissing`, and `database.delete` | No harm, if the keys identify a row |
 | `database.write` with `insert` | Doubles the rows, unless the table has a unique key |
 | `database.execute` | Depends on the statement. `SET stock = 5` is safe, `SET stock = stock - 1` isn't |
@@ -46,7 +48,7 @@ In a task of your own, `context.RunId` is the same for every attempt of a run, s
 request.Headers.Add("Idempotency-Key", context.RunId.ToString());
 ```
 
-It only covers retries. A file that's handled again after a restart, or a job that runs again, is a new run with a new id. To recognize those too, use something from the data itself, such as the invoice's number.
+It only covers retries. A file or a queued run that's started again after a restart, or a job that runs again, is a new run with a new id. To recognize those too, use something from the data itself, such as the invoice's number.
 
 Put the steps that can't be repeated at the end of a pipeline, so that an error in an earlier step stops it before they run.
 

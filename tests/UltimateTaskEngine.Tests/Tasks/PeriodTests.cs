@@ -1,3 +1,4 @@
+using System.Globalization;
 using UltimateTaskEngine.Tasks;
 using ColumnFormula = UltimateTaskEngine.Tasks.CalculateInput;
 
@@ -101,7 +102,7 @@ public sealed class PeriodTests : TaskRunner
         // Sunday, 1 March. In Chicago it's still that day when UTC is on the next.
         var found = DateRangeTask.Find(new DateRangeInput(range, "America/Chicago"), new DateTimeOffset(2026, 3, 2, 3, 0, 0, TimeSpan.Zero));
 
-        Assert.Equal((first, last), (found.FirstDay.ToString("yyyy-MM-dd", null), found.LastDay.ToString("yyyy-MM-dd", null)));
+        Assert.Equal((first, last), (found.FirstDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), found.LastDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         Assert.Equal(found.FirstDay.ToDateTime(new TimeOnly(first is "2025-04-01" ? 5 : 6, 0)), found.Start);
         Assert.Equal(Utc(2026, 3, 2, 6) - (new DateOnly(2026, 3, 1).ToDateTime(default) - found.LastDay.ToDateTime(default)), found.End);
         Assert.Equal((DateTimeKind.Utc, DateTimeKind.Utc), (found.Start.Kind, found.End.Kind));
@@ -167,7 +168,7 @@ public sealed class PeriodTests : TaskRunner
 
         var result = await Run<Table>("table.calculate", new ColumnFormula(table, "r", formula));
 
-        Assert.Equal(DateTime.Parse(expected, null), result.Rows[0][3]);
+        Assert.Equal(DateTime.Parse(expected, CultureInfo.InvariantCulture), result.Rows[0][3]);
         Assert.Null(result.Rows[1][3]);
         Assert.Equal(ColumnType.DateTime, result.Columns[3].Type);
     }

@@ -146,7 +146,7 @@ public sealed partial class TaskAgent
         _draining = true;
         if (_connection is { } connection)
         {
-            await connection.SendAsync(new AgentDrain()).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await connection.SendAsync(new AgentDrain(), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         LogDraining(_running.Count);
@@ -167,7 +167,7 @@ public sealed partial class TaskAgent
         var connection = new MessageConnection(ssl) { MaxReadBytes = MaxWelcomeBytes };
         await using (connection.ConfigureAwait(false))
         {
-            var heartbeat = TimeSpan.Zero;
+            TimeSpan heartbeat;
             using (var handshake = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 handshake.CancelAfter(ConnectTimeout);
@@ -202,7 +202,7 @@ public sealed partial class TaskAgent
                     _options.Slots,
                     [.. _options.Tags],
                     [.. _registry.Descriptors.Select(TaskSignature.Of)],
-                    _probe.Capabilities())).ConfigureAwait(false);
+                    _probe.Capabilities()), CancellationToken.None).ConfigureAwait(false);
 
                 switch (await connection.ReadAsync(handshake.Token).ConfigureAwait(false))
                 {
@@ -228,7 +228,7 @@ public sealed partial class TaskAgent
             {
                 if (_draining)
                 {
-                    await connection.SendAsync(new AgentDrain()).ConfigureAwait(false);
+                    await connection.SendAsync(new AgentDrain(), CancellationToken.None).ConfigureAwait(false);
                 }
 
                 await ServeAsync(connection, serving.Token).ConfigureAwait(false);
@@ -250,7 +250,7 @@ public sealed partial class TaskAgent
                 if (cancellationToken.IsCancellationRequested && !_running.IsEmpty)
                 {
                     // Before the cancelled tasks report back, so the server doesn't send their retries here.
-                    await connection.SendAsync(new AgentDrain()).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    await connection.SendAsync(new AgentDrain(), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
 
                 // The server counts them as lost, and may run them elsewhere.

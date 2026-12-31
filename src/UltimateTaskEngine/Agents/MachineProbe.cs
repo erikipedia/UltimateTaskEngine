@@ -151,8 +151,8 @@ internal sealed class MachineProbe : IMachineProbe
         try
         {
             // "0::/system.slice/agent.service", or "0::/" in most containers.
-            var line = File.ReadLines(membership).FirstOrDefault(l => l.StartsWith("0::/", StringComparison.Ordinal));
-            var groups = line?[4..].Split('/', StringSplitOptions.RemoveEmptyEntries) ?? [];
+            var line = File.ReadLines(membership).FirstOrDefault(l => l.StartsWith("0::/", StringComparison.Ordinal)) ?? "0::/";
+            var groups = line[4..].Split('/', StringSplitOptions.RemoveEmptyEntries);
             for (var depth = groups.Length; depth >= 0; depth--)
             {
                 var folder = Path.Combine([root, .. groups[..depth]]);

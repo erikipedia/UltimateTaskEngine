@@ -99,6 +99,9 @@ public sealed class SqliteRunHistory : IRunHistory, IAsyncDisposable
             CREATE TABLE IF NOT EXISTS files (
                 job TEXT NOT NULL, path TEXT NOT NULL, length INTEGER NOT NULL, modified_at TEXT NOT NULL,
                 run_id TEXT NOT NULL, handled_at TEXT NOT NULL, PRIMARY KEY (job, path, length, modified_at));
+            CREATE TABLE IF NOT EXISTS queue (
+                place INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, job TEXT NOT NULL, trigger TEXT NOT NULL,
+                queued_at TEXT NOT NULL, details TEXT NOT NULL, is_started INTEGER NOT NULL, starts INTEGER NOT NULL);
             """, cancellationToken);
 
         var now = Text(_time.GetUtcNow().UtcDateTime);
@@ -193,6 +196,55 @@ public sealed class SqliteRunHistory : IRunHistory, IAsyncDisposable
             """, CancellationToken.None,
             ("$job", job), ("$path", file.Path), ("$length", file.Length), ("$modified", Text(file.ModifiedAt)),
             ("$run", runId.ToString()), ("$now", Text(_time.GetUtcNow().UtcDateTime))));
+
+    /// <inheritdoc/>
+    public Task AddQueuedAsync(QueuedRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return EnqueueAsync((connection, transaction) => ExecuteAsync(connection, transaction, """
+            INSERT INTO queue (id, job, trigger, queued_at, details, is_started, starts)
+            VALUES ($id, $job, $trigger, $queued, $details, $started, $starts);
+            """, CancellationToken.None, Parameters(run)));
+    }
+
+    /// <inheritdoc/>
+    public Task ReplaceQueuedAsync(Guid id, QueuedRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return EnqueueAsync((connection, transaction) => ExecuteAsync(connection, transaction, """
+            UPDATE queue SET id = $id, job = $job, trigger = $trigger, queued_at = $queued, details = $details,
+                is_started = $started, starts = $starts WHERE id = $old;
+            UPDATE runs SET error = COALESCE(error || ' ', '') || 'It runs again as ' || $id || '.' WHERE id = $old AND $old <> $id;
+            """, CancellationToken.None, [.. Parameters(run), ("$old", id.ToString())]));
+    }
+
+    /// <inheritdoc/>
+    public Task RemoveQueuedAsync(Guid id) =>
+        EnqueueAsync((connection, transaction) => ExecuteAsync(
+            connection, transaction, "DELETE FROM queue WHERE id = $id", CancellationToken.None, ("$id", id.ToString())));
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<QueuedRun>> GetQueuedAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await ConnectAsync(cancellationToken);
+        await using var command = Command(connection, null, "SELECT id, job, trigger, queued_at, details, is_started, starts FROM queue ORDER BY place");
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var runs = new List<QueuedRun>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            runs.Add(new QueuedRun(
+                Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), Time(reader, 3)!.Value, reader.GetString(4),
+                reader.GetBoolean(5), reader.GetInt32(6)));
+        }
+
+        return runs;
+    }
+
+    private static (string Name, object? Value)[] Parameters(QueuedRun run) =>
+    [
+        ("$id", run.Id.ToString()), ("$job", run.Job), ("$trigger", run.Trigger), ("$queued", Text(run.QueuedAt)),
+        ("$details", run.Details), ("$started", run.IsStarted), ("$starts", run.Starts),
+    ];
 
     /// <inheritdoc/>
     public async Task<JobState?> GetJobAsync(string job, CancellationToken cancellationToken)

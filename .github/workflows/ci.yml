@@ -57,6 +57,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: dotnet pack -c Release --no-build -o artifacts
 
+      # Once is enough, and it's slow. The compiler's and Microsoft's rules already ran in the build.
+      - name: Check the code with Rider's rules
+        if: matrix.os == 'ubuntu-latest'
+        shell: pwsh
+        run: ./eng/inspect.ps1 -NoBuild
+
       - uses: actions/upload-artifact@v7
         if: matrix.os == 'ubuntu-latest'
         with:

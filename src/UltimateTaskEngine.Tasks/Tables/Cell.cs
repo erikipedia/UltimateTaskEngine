@@ -8,7 +8,7 @@ public static class Cell
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
-    private static readonly string[] DateTimeFormats =
+    internal static readonly string[] DateTimeFormats =
     [
         "yyyy-MM-dd",
         "yyyy-MM-dd'T'HH:mmK", "yyyy-MM-dd'T'HH:mm:ssK", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK",
@@ -58,9 +58,11 @@ public static class Cell
         {
             return Fit(value, type) ?? (type, value) switch
             {
-                (ColumnType.Text, _) => (object?)ToText(value),
+                (ColumnType.Text, _) => ToText(value),
                 (_, string text) => Parse(text, type, format),
                 (ColumnType.Integer, decimal number) when decimal.Truncate(number) == number => decimal.ToInt64(number),
+                // Exact on purpose: only whole numbers become integers.
+                // ReSharper disable once CompareOfFloatsByEqualityOperator
                 (ColumnType.Integer, double number) when Math.Truncate(number) == number => checked((long)number),
                 (ColumnType.Decimal, double number) => (decimal)number,
                 (ColumnType.Double, decimal number) => (double)number,

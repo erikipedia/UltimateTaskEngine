@@ -27,6 +27,9 @@ internal sealed class RegionFormat
         }
     }
 
+    /// <summary>The region's settings, or the invariant ones.</summary>
+    public CultureInfo Culture => _culture;
+
     /// <summary>Writes a number. Halves are rounded away from zero, as <c>table.round</c> does.</summary>
     /// <param name="value">A number, or null for empty text.</param>
     /// <param name="decimals">How many decimals to show, or null for as many as the number has.</param>

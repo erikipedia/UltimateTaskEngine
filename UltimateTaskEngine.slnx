@@ -8,6 +8,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/UltimateTaskEngine.Hosting/UltimateTaskEngine.Hosting.csproj" />
+    <Project Path="src/UltimateTaskEngine.Tasks.Geo/UltimateTaskEngine.Tasks.Geo.csproj" />
     <Project Path="src/UltimateTaskEngine.Tasks.Mail/UltimateTaskEngine.Tasks.Mail.csproj" />
     <Project Path="src/UltimateTaskEngine.Tasks.MongoDb/UltimateTaskEngine.Tasks.MongoDb.csproj" />
     <Project Path="src/UltimateTaskEngine.Tasks.Pdf/UltimateTaskEngine.Tasks.Pdf.csproj" />

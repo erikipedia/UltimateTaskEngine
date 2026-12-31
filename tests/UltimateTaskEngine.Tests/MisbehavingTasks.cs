@@ -14,6 +14,8 @@ public sealed class FlakyTask : ITask<int, int>
 [TaskType("bad.cpu-eater")]
 public sealed class CpuEaterTask : ITask<None, None>
 {
+    // Only cancelling ends it.
+    // ReSharper disable once FunctionNeverReturns
     public Task<None> ExecuteAsync(None input, TaskContext context, CancellationToken cancellationToken)
     {
         while (true)

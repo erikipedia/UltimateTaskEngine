@@ -80,6 +80,8 @@ public sealed class WriteFileTask(FileFolders folders) : ITask<WriteFileInput, s
     /// <inheritdoc/>
     public async Task<string> ExecuteAsync(WriteFileInput input, TaskContext context, CancellationToken cancellationToken)
     {
+        // The name that the setting has in a pipeline.
+        // ReSharper disable once NotResolvedInText
         ArgumentNullException.ThrowIfNull(input.File, "file");
         if (input.IfExists is not (IfFileExists.Fail or IfFileExists.Replace))
         {

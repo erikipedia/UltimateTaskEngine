@@ -12,7 +12,7 @@ You put small, typed tasks together into a pipeline, in JSON or C#. The whole pi
 
 **Choose something else if you need:**
 
-- **Work that goes on after a crash where it stopped.** Runs are kept in memory. See [what survives](#what-survives-a-crash).
+- **Work that goes on after a crash where it stopped.** Runs that are waiting in a queue can survive, but not the steps of one that's going. See [what survives](#what-survives-a-crash).
 - **More data than fits in memory.** A table is held as a whole. See [how much data](#how-much-data).
 - **Several servers that share the work and take over from each other.** There's one engine. [Agents](guide/agents.md) on other computers can do tasks for it, but if it stops, everything stops.
 - **A screen to build or watch pipelines.** There's only a read-only status API.
@@ -69,8 +69,8 @@ using UltimateTaskEngine.Tasks;
 
 // The files are next to the program.
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-const string Database = "Data Source=shop.db";
-await using (var connection = new SqliteConnection(Database))
+const string database = "Data Source=shop.db";
+await using (var connection = new SqliteConnection(database))
 {
     await connection.OpenAsync();
     var create = connection.CreateCommand();
@@ -84,7 +84,7 @@ builder.Services.AddUltimateTaskEngine(engine => engine
     .AddFileTasks("data")
     .AddTableTasks()
     .AddDatabaseTasks()
-    .AddDatabase("shop", _ => new SqliteConnection(Database)));
+    .AddDatabase("shop", _ => new SqliteConnection(database)));
 using var host = builder.Build();
 
 var engine = host.Services.GetRequiredService<TaskEngine>();
@@ -122,7 +122,8 @@ Copy the program, the pipeline and the `data` folder from the sample, and let th
 
 ## What survives a crash
 
-- **Runs are in memory.** If the application stops or crashes, runs that were going or waiting are lost, and no pipeline goes on where it was. With the hosting package, runs that were cut off are marked in the history, and a file that was being handled is handled again from the beginning.
+- **Runs are in memory.** If the application crashes, no pipeline goes on where it was.
+- **The hosting package keeps track in a file.** Queued runs that were waiting go after the next start. Runs that were cut off are marked in the history, and queued ones can start again if you allow it. A file that was being handled is handled again from the beginning.
 - **Work can happen twice**, for example when a file is handled again or a task is retried after its answer got lost. Nothing is retried unless you ask for it.
 - **So write in a way that's safe to repeat.** The example above does, with `"mode": "upsert"`. A step that sends an email or makes a payment needs more thought.
 
@@ -148,6 +149,7 @@ More than half of the time went into writing to the database, which was a SQLite
 | Run pipelines on a schedule, when files arrive or in a queue, with a history | also `UltimateTaskEngine.Hosting` |
 | Read mailboxes, or send with OAuth, as Microsoft 365 and Gmail need | also `UltimateTaskEngine.Tasks.Mail` |
 | Use MongoDB | also `UltimateTaskEngine.Tasks.MongoDb` |
+| Measure distances, find the nearest place, convert coordinates, or use GeoJSON and KML | also `UltimateTaskEngine.Tasks.Geo` |
 | Make PDF reports | also `UltimateTaskEngine.Tasks.Pdf` |
 | Reach SFTP servers | also `UltimateTaskEngine.Tasks.Sftp` |
 | Run only tasks you write yourself | `UltimateTaskEngine`, which all others bring along |
@@ -162,13 +164,14 @@ Add each with `--prerelease`, and keep them all on the same version. For a datab
 | [Crashes, retries and limits](guide/reliability.md) | What survives, what can run twice, time limits, parallel work, separate processes, and seeing what happens |
 | [Running jobs](guide/jobs.md) | Schedules, watched folders, queued runs, the history and the status API |
 | [Your own tasks](guide/own-tasks.md) | Writing a task, and a connector for a system of your own |
-| [Tables and formulas](guide/tables.md) | CSV, filters, joins, totals, dates and formulas |
+| [Tables and formulas](guide/tables.md) | CSV, filters, joins, totals, dates, formulas, and values from texts |
 | [Templates](guide/templates.md) | Texts, HTML and JSON with values filled in |
 | [Files and SFTP](guide/files.md) | Files on disk, network shares and SFTP servers |
 | [Databases and MongoDB](guide/databases.md) | Queries and writing |
 | [Web services](guide/web.md) | Logins, paging and busy services |
 | [Email](guide/email.md) | Sending, and reading a mailbox |
 | [PDF](guide/pdf.md) | Reports |
+| [Places](guide/geo.md) | Distances, coordinates and maps |
 | [Agents](guide/agents.md) | Experimental: other computers do part of the work |
 
 The [samples](samples) folder has programs to start from:
@@ -199,6 +202,8 @@ dotnet test
 ```
 
 The tests use only your own computer. Those for database, MongoDB, SFTP and mail servers are skipped unless there are servers to test against; `eng/test-servers.ps1` starts them in Docker.
+
+Every warning stops the build. `pwsh eng/inspect.ps1` also checks the code with Rider's rules, as GitHub does. `.editorconfig` says which rules are off, and why.
 
 ## License
 

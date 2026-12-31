@@ -20,3 +20,52 @@ csharp_style_var_for_built_in_types = true:suggestion
 csharp_style_var_when_type_is_apparent = true:suggestion
 dotnet_style_qualification_for_field = false:suggestion
 csharp_prefer_braces = when_multiline:suggestion
+
+# Microsoft's rules are errors in every build. These are off:
+# Everything these classes hold is cleaned up when they end, or needs no cleaning up the way it's used.
+dotnet_diagnostic.CA1001.severity = none
+# The column types are named after what they hold: Integer, Decimal and Double.
+dotnet_diagnostic.CA1720.severity = none
+# Logging happens a few times per run, so faster logging would only make the code longer.
+dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
+# A more exact private type saves next to nothing.
+dotnet_diagnostic.CA1859.severity = none
+
+# Rider's rules are checked by eng/inspect.ps1. These are off:
+# The namespaces are flat on purpose, so that one using is enough.
+resharper_check_namespace_highlighting = none
+# Every block has braces.
+resharper_remove_redundant_braces_highlighting = none
+# It's a library: applications use what isn't used here, and tasks are created by name.
+resharper_auto_property_can_be_made_get_only_global_highlighting = none
+resharper_class_never_instantiated_global_highlighting = none
+resharper_class_never_instantiated_local_highlighting = none
+resharper_member_can_be_private_global_highlighting = none
+resharper_not_accessed_positional_property_global_highlighting = none
+resharper_not_accessed_positional_property_local_highlighting = none
+resharper_property_can_be_made_init_only_global_highlighting = none
+resharper_property_can_be_made_init_only_local_highlighting = none
+resharper_unused_auto_property_accessor_global_highlighting = none
+resharper_unused_member_global_highlighting = none
+resharper_unused_method_return_value_global_highlighting = none
+resharper_unused_parameter_global_highlighting = none
+resharper_unused_type_global_highlighting = none
+# Nested classes may use a name again, and a depth that only guards against endless recursion is fine.
+resharper_member_hides_static_from_outer_class_highlighting = none
+resharper_parameter_only_used_for_precondition_check_local_highlighting = none
+# Worth a look while editing, but they can't tell when a function runs, so they don't fail the check.
+resharper_access_to_disposed_closure_highlighting = hint
+resharper_access_to_modified_closure_highlighting = hint
+resharper_possible_multiple_enumeration_highlighting = hint
+resharper_using_statement_resource_initialization_highlighting = hint
+
+[tests/**.cs]
+# Test names are sentences, with underscores between the words.
+dotnet_diagnostic.CA1707.severity = none
+# Tests run once, so lists are written where they're used.
+dotnet_diagnostic.CA1861.severity = none
+# Tests make the trouble that they're about.
+dotnet_diagnostic.CA2201.severity = none
+dotnet_diagnostic.CA5359.severity = none
+resharper_short_lived_http_client_highlighting = none

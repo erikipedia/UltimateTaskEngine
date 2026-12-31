@@ -134,7 +134,7 @@ internal sealed partial class ChildProcess
             TaskCount++;
         }
 
-        var sending = _connection.SendAsync(task);
+        var sending = _connection.SendAsync(task, CancellationToken.None);
         if (sending.Exception?.InnerException is InvalidDataException)
         {
             // Too large, so nothing was sent.
@@ -148,7 +148,7 @@ internal sealed partial class ChildProcess
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            Observe(_connection.SendAsync(new CancelTask(task.Run.RunId)));
+            Observe(_connection.SendAsync(new CancelTask(task.Run.RunId), CancellationToken.None));
         }
 
         try

@@ -75,8 +75,8 @@ public sealed class TaskEngineHostBuilder
     /// Adds the jobs described in configuration, such as the <c>Jobs</c> section of appsettings.json. Each has a
     /// <c>name</c> and a <c>pipeline</c> file. It can have a <c>schedule</c> (with <c>timeZone</c> and
     /// <c>runMissed</c>), a <c>folder</c> (with <c>pattern</c>, <c>doneFolder</c>, <c>failedFolder</c>), <c>data</c>
-    /// (names and single values), <c>onFailure</c> (another job's name, with <c>alsoIfSkipped</c>) and a
-    /// <c>queueLimit</c>. Unknown settings are errors.
+    /// (names and single values), <c>onFailure</c> (another job's name, with <c>alsoIfSkipped</c>) a
+    /// <c>queueLimit</c> and <c>repeatInterrupted</c>. Unknown settings are errors.
     /// </summary>
     /// <param name="section">The section that lists the jobs.</param>
     /// <param name="baseFolder">What relative paths are relative to. The application's folder if not set.</param>
@@ -110,6 +110,11 @@ public sealed class TaskEngineHostBuilder
             if (settings.QueueLimit is { } limit)
             {
                 job.WithQueueLimit(limit);
+            }
+
+            if (settings.RepeatInterrupted)
+            {
+                job.RepeatInterrupted();
             }
 
             if (settings.OnFailure is not null)
@@ -203,6 +208,8 @@ public sealed class TaskEngineHostBuilder
 
         public int? QueueLimit { get; set; }
 
+        public bool RepeatInterrupted { get; set; }
+
         public string? OnFailure { get; set; }
 
         public bool AlsoIfSkipped { get; set; }
@@ -250,7 +257,13 @@ public static class TaskEngineHostServiceCollectionExtensions
 /// </summary>
 public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
 {
+    private const string Interrupted = "Interrupted";
+    private const string CutOff = "The engine stopped before the run ended.";
+
     private static readonly TimeSpan StoreLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long waiting runs are kept for a job that isn't there any more.</summary>
+    private static readonly TimeSpan KeepWithoutJob = TimeSpan.FromDays(30);
 
     private readonly TaskEngineHostBuilder _builder;
     private readonly IServiceProvider _services;
@@ -262,6 +275,7 @@ public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
     private readonly ILogger<TaskEngineHost> _logger;
     private readonly CancellationTokenSource _stopping = new();
     private readonly List<Task> _loops = [];
+    private IReadOnlyList<QueuedRun> _withoutJob = [];
     private StatusApi? _statusApi;
 
     /// <summary>Made by the application's services.</summary>
@@ -362,10 +376,12 @@ public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
             runner.FailureRunner = runners.First(r => r.Job.Name.Equals(runner.Job.FailureJob, StringComparison.OrdinalIgnoreCase));
         }
 
+        await RestoreQueueAsync(runners, cancellationToken);
         Runners = runners;
         _engine.Start();
         StartedAt = _time.GetUtcNow().UtcDateTime;
         _ = WatchEngineAsync();
+        runners.ForEach(r => r.StartQueue());
         foreach (var runner in runners)
         {
             var logger = _loggers.CreateLogger($"UltimateTaskEngine.Jobs.{runner.Job.Name}");
@@ -417,20 +433,22 @@ public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
     }
 
     /// <summary>
-    /// Puts a run of a job in line and returns at once. The job's waiting runs go one after another, each as soon as
-    /// the job isn't busy. Those still waiting when the application stops are lost.
+    /// Puts a run of a job in line, without waiting for the run. The job's waiting runs go one after another, each as soon as
+    /// the job isn't busy. Once this returns, the run is in the history, so it goes even if the application stops or
+    /// crashes first. A run that had already started then is marked <c>Interrupted</c>, unless the job says
+    /// <see cref="JobDefinition.RepeatInterrupted"/>.
     /// </summary>
+    /// <remarks>
+    /// The data is kept as JSON, in a form that anyone who can read the history can read. So give no passwords in it.
+    /// </remarks>
     /// <param name="job">The job's name.</param>
     /// <param name="data">Values by name, which the pipeline gets as <c>$input.data</c>. They go before the job's own.</param>
     /// <returns>The id the run has in the history and the status API.</returns>
-    /// <exception cref="ArgumentException">There's no such job, or the data doesn't fit its pipeline.</exception>
+    /// <exception cref="ArgumentException">There's no such job, or the data doesn't fit its pipeline or can't be kept as JSON.</exception>
     /// <exception cref="JobQueueFullException">Too many runs of the job are waiting, see <see cref="JobDefinition.WithQueueLimit"/>.</exception>
     /// <exception cref="InvalidOperationException">The host hasn't started, or is stopping.</exception>
-    public Guid QueueRun(string job, IReadOnlyDictionary<string, object?>? data = null)
-    {
-        var runner = Runner(job);
-        return runner.Enqueue(new JobStart("queue") { Data = runner.Data.With(data ?? JobRun.NoData) });
-    }
+    public async Task<Guid> QueueRunAsync(string job, IReadOnlyDictionary<string, object?>? data = null) =>
+        await Runner(job).EnqueueAsync("queue", data ?? JobRun.NoData);
 
     /// <summary>Stops the triggers, lets running work finish, and stores the history.</summary>
     /// <param name="cancellationToken">Cancelled when the host's shutdown time is up; what's left is then cancelled.</param>
@@ -491,6 +509,80 @@ public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
         _stopping.Dispose();
     }
 
+    /// <summary>A run that waits for a job that isn't there any more.</summary>
+    internal RunRecord? FindWithoutJob(Guid id) =>
+        _withoutJob.FirstOrDefault(r => r.Id == id) is { } run ? JobRunner.NotStarted(run, run.Job, "Waiting") : null;
+
+    /// <summary>Puts the runs back in line that were waiting when the application last stopped, and deals with those that were cut off.</summary>
+    private async Task RestoreQueueAsync(List<JobRunner> runners, CancellationToken cancellationToken)
+    {
+        var now = _time.GetUtcNow();
+        var kept = new List<QueuedRun>();
+        foreach (var run in await _history.GetQueuedAsync(cancellationToken))
+        {
+            var job = runners.Find(r => r.Job.Name.Equals(run.Job, StringComparison.OrdinalIgnoreCase))?.Job;
+            if (!run.IsStarted)
+            {
+                if (job is null && now.UtcDateTime - run.QueuedAt > KeepWithoutJob)
+                {
+                    await GiveUpAsync(run, nameof(TaskRunState.Failed), $"There has been no job '{run.Job}' for a long time.");
+                }
+                else
+                {
+                    kept.Add(run);
+                }
+
+                continue;
+            }
+
+            var ended = (await _history.GetRunAsync(run.Id, cancellationToken))?.Run;
+            if (ended is not null && ended.State is not (Interrupted or nameof(TaskRunState.Cancelled)))
+            {
+                // It ended just before the application did.
+                await _history.RemoveQueuedAsync(run.Id);
+            }
+            else if (job is not null && run.Starts < job.MaxStarts)
+            {
+                var again = run with { Id = Guid.CreateVersion7(now), IsStarted = false };
+                Record(run, Interrupted, CutOff);
+                await _history.ReplaceQueuedAsync(run.Id, again);
+                LogRepeated(run.Job, run.Id, again.Id, run.Starts);
+                kept.Add(again);
+            }
+            else
+            {
+                await GiveUpAsync(run, Interrupted, CutOff);
+            }
+        }
+
+        foreach (var runner in runners)
+        {
+            var mine = kept.Where(r => r.Job.Equals(runner.Job.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (mine.Count > 0)
+            {
+                runner.Restore(mine);
+                LogRestored(runner.Job.Name, mine.Count);
+            }
+        }
+
+        _withoutJob = [.. kept.Where(r => !runners.Exists(j => j.Job.Name.Equals(r.Job, StringComparison.OrdinalIgnoreCase)))];
+        foreach (var group in _withoutJob.GroupBy(r => r.Job, StringComparer.OrdinalIgnoreCase))
+        {
+            LogWithoutJob(group.Key, group.Count(), KeepWithoutJob.Days);
+        }
+
+        Task GiveUpAsync(QueuedRun run, string state, string error)
+        {
+            LogGivenUp(run.Job, run.Id, state, error);
+            Record(run, state, error);
+            return _history.RemoveQueuedAsync(run.Id);
+        }
+
+        // Does nothing if the history has the run already, as it does unless it was cut off at its very start.
+        void Record(QueuedRun run, string state, string error) => _history.RecordNotStarted(
+            JobRunner.NotStarted(run, run.Job, state) with { EndedAt = now.UtcDateTime, Error = error });
+    }
+
     private JobRunner Runner(string job)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -534,6 +626,18 @@ public sealed partial class TaskEngineHost : IHostedService, IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Run {RunId} of {Name} (job {Job}, created {CreatedAt:u}) was interrupted: the engine stopped before it ended")]
     private partial void LogInterrupted(string name, Guid runId, string? job, DateTime createdAt);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {Job} has {Count} runs in line from before the restart")]
+    private partial void LogRestored(string job, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {Job}: queued run {RunId} was cut off after start {Starts}, so it runs again as {NewRunId}")]
+    private partial void LogRepeated(string job, Guid runId, Guid newRunId, int starts);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {Job}: queued run {RunId} won't go any more and ends as {State}. {Reason}")]
+    private partial void LogGivenUp(string job, Guid runId, string state, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "There's no job {Job}, but {Count} runs wait for it. They're kept for {Days} days in case it comes back")]
+    private partial void LogWithoutJob(string job, int count, int days);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {Job} is ready: {Triggers}")]
     private partial void LogJob(string job, string triggers);

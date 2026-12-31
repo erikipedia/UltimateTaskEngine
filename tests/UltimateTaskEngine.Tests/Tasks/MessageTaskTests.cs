@@ -121,9 +121,9 @@ public sealed class MessageTaskTests : IAsyncLifetime
     {
         var customers = TaskRunner.NewTable("id:Integer email", [1, "ann@example.com"], [2, "bo@example.com"]);
         var tables = new Dictionary<string, Table> { ["lines"] = TaskRunner.NewTable("customer:Integer total:Decimal", [1, 1234.5m], [2, 3m], [1, 0.5m]) };
-        const string Body = "{% assign mine = lines | where: 'customer', id %}{% for l in mine %}{{l.total | money}};{% endfor %}";
+        const string body = "{% assign mine = lines | where: 'customer', id %}{% for l in mine %}{{l.total | money}};{% endfor %}";
 
-        await Run<SendResult>("email.send-rows", new EmailSendRowsInput("mail", customers, "email", "{{ lines.size | number: 1 }}", Body, Tables: tables, Region: "en-US"));
+        await Run<SendResult>("email.send-rows", new EmailSendRowsInput("mail", customers, "email", "{{ lines.size | number: 1 }}", body, Tables: tables, Region: "en-US"));
         await Run<SendResult>("email.send", new EmailSendInput("mail", ["ann@example.com"], "s", "{{lines.last.total | number: 2}}", Tables: tables, Region: "de-DE"));
 
         Assert.Equal(["3.0|$1,234.50;$0.50;", "3.0|$3.00;", "s|0,50"], _email.Sent.Cast<EmailMessage>().Select(m => $"{m.Subject}|{m.Body}"));
@@ -281,6 +281,8 @@ public sealed class MessageTaskTests : IAsyncLifetime
 
     private void Start(Action<MessageSenderOptions> email)
     {
+        // Null if a test failed before it was made.
+        // ReSharper disable once ConditionalAccessQualifierIsNonNullableAccordingToAPIContract
         _provider?.Dispose();
         _email.Sent.Clear();
         _provider = new ServiceCollection()

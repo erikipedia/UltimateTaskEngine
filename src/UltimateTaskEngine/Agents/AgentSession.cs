@@ -35,6 +35,8 @@ internal sealed partial class AgentSession
         // Only types whose name, input and output match exactly; the server never sends code.
         var offered = hello.TaskTypes.ToHashSet();
         _usable = [.. registry.Descriptors.Select(TaskSignature.Of).Where(offered.Contains)];
+        // It comes from another computer, so it can be null.
+        // ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
         _tags = new HashSet<string>(hello.Tags ?? [], StringComparer.OrdinalIgnoreCase);
     }
 
@@ -157,7 +159,7 @@ internal sealed partial class AgentSession
             execution.CancelRequested = true;
 
             // Goes after the run itself, if that's still being sent.
-            Observe(_connection.SendAsync(new CancelTask(task.Run.RunId, lease)));
+            Observe(_connection.SendAsync(new CancelTask(task.Run.RunId, lease), CancellationToken.None));
         }
 
         // An agent that can kill the task does so after the grace period, which takes a moment longer.
@@ -335,7 +337,7 @@ internal sealed partial class AgentSession
                 return;
             }
 
-            Observe(_connection.SendAsync(new Ping()));
+            Observe(_connection.SendAsync(new Ping(), CancellationToken.None));
         }
     }
 

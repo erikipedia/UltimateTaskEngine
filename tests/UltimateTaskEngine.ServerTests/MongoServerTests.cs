@@ -26,6 +26,8 @@ public sealed class MongoServerTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        // Null if the test was skipped.
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
         if (_provider is not null)
         {
             await _documents.Database.DropCollectionAsync(_collection);
